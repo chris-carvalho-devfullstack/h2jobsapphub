@@ -10,6 +10,7 @@ import {
   FileText,
   Home,
   Info,
+  Loader2,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -20,7 +21,10 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { useDisplayPreferences, type DisplayFontScale } from '@/components/providers/DisplayPreferencesProvider';
+import {
+  useDisplayPreferences,
+  type DisplayFontScale,
+} from '@/components/providers/DisplayPreferencesProvider';
 
 interface SettingsClientProps {
   userEmail: string;
@@ -55,16 +59,34 @@ const FONT_OPTIONS: Array<{
 function getInitials(email: string): string {
   const name = email.split('@')[0] ?? '';
   const parts = name.split(/[._-]/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
   return name.slice(0, 2).toUpperCase() || 'H2';
 }
 
 export function SettingsClient({ userEmail }: SettingsClientProps) {
-  const { fontScale, setFontScale } = useDisplayPreferences();
+  const {
+    fontScale,
+    setFontScale,
+    isLoading,
+    saveStatus,
+    errorMessage,
+  } = useDisplayPreferences();
+
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const navItems: Array<{ label: string; href: string; icon: LucideIcon; disabled?: boolean; active?: boolean }> = [
+  const isSaving = saveStatus === 'saving';
+  const isBusy = isLoading || isSaving;
+
+  const navItems: Array<{
+    label: string;
+    href: string;
+    icon: LucideIcon;
+    disabled?: boolean;
+    active?: boolean;
+  }> = [
     { label: 'H2 Jobs Hub', href: '/', icon: Home },
     { label: 'Job Intelligence', href: '/#job-intelligence', icon: Search },
     { label: 'Candidate Center', href: '/perfil', icon: UserRound },
@@ -73,6 +95,12 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
     { label: 'Application Center', href: '/#application-center', icon: BriefcaseBusiness },
     { label: 'Configurações', href: '/configuracoes', icon: Settings, active: true },
   ];
+
+  function handleFontScaleChange(scale: DisplayFontScale) {
+    void setFontScale(scale).catch(() => {
+      // O provider apresenta o erro na própria tela e restaura a opção anterior.
+    });
+  }
 
   function renderSidebar(isMobile = false) {
     const collapsed = !isMobile && sidebarCollapsed;
@@ -139,7 +167,11 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
 
               if (item.disabled) {
                 return (
-                  <div key={item.label} className="h2-sidebar-nav-item is-disabled" aria-disabled="true">
+                  <div
+                    key={item.label}
+                    className="h2-sidebar-nav-item is-disabled"
+                    aria-disabled="true"
+                  >
                     {content}
                   </div>
                 );
@@ -168,10 +200,23 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
           <p className="h2-sidebar-ai-copy">
             Preferências de leitura e acessibilidade da área do candidato.
           </p>
-          <div className="h2-sidebar-version">H2 JOBS HUB <span>·</span> WORKSPACE</div>
+          <div className="h2-sidebar-version">
+            H2 JOBS HUB <span>·</span> WORKSPACE
+          </div>
         </div>
       </aside>
     );
+  }
+
+  let preferenceStatusMessage = 'A preferência está sincronizada com sua conta.';
+  if (isLoading) {
+    preferenceStatusMessage = 'Carregando preferência salva na sua conta...';
+  } else if (isSaving) {
+    preferenceStatusMessage = 'Salvando preferência na sua conta...';
+  } else if (saveStatus === 'saved') {
+    preferenceStatusMessage = 'Preferência salva na sua conta e sincronizada.';
+  } else if (saveStatus === 'error') {
+    preferenceStatusMessage = 'Não foi possível sincronizar sua preferência.';
   }
 
   return (
@@ -226,8 +271,9 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
             <h2>Leitura do H2 Jobs Hub</h2>
             <p>
               Ajuste o tamanho dos textos para tornar vagas, requisitos, remuneração,
-              documentos e informações de candidatura mais confortáveis de ler.
-              A preferência é aplicada em toda a plataforma neste navegador.
+              documentos e informações de candidatura mais confortáveis de ler. A
+              preferência fica vinculada à sua conta e acompanha você em outros
+              navegadores e dispositivos.
             </p>
           </div>
 
@@ -236,11 +282,19 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
               <span className="h2-settings-panel-icon"><Type size={21} /></span>
               <div>
                 <h3 id="font-size-heading">Tamanho da fonte</h3>
-                <p>Escolha o tamanho que melhor atende à sua leitura. A mudança é aplicada imediatamente.</p>
+                <p>
+                  Escolha o tamanho que melhor atende à sua leitura. A mudança é
+                  aplicada imediatamente e salva na sua conta.
+                </p>
               </div>
             </div>
 
-            <div className="h2-settings-options" role="radiogroup" aria-label="Tamanho da fonte">
+            <div
+              className="h2-settings-options"
+              role="radiogroup"
+              aria-label="Tamanho da fonte"
+              aria-busy={isBusy}
+            >
               {FONT_OPTIONS.map((option) => {
                 const selected = fontScale === option.value;
                 return (
@@ -249,19 +303,46 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
                     type="button"
                     role="radio"
                     aria-checked={selected}
+                    disabled={isBusy}
                     className={`h2-settings-option ${selected ? 'is-selected' : ''}`}
-                    onClick={() => setFontScale(option.value)}
+                    onClick={() => handleFontScaleChange(option.value)}
                   >
                     <span className="h2-settings-option-top">
                       <span className="h2-settings-option-title">{option.title}</span>
                       {selected && (
-                        <span className="h2-settings-selected-mark"><Check size={14} /> Selecionado</span>
+                        <span className="h2-settings-selected-mark">
+                          <Check size={14} /> Selecionado
+                        </span>
                       )}
                     </span>
-                    <span className="h2-settings-option-description">{option.description}</span>
+                    <span className="h2-settings-option-description">
+                      {option.description}
+                    </span>
                     <span className="h2-settings-preview">
-                      <strong style={{ fontSize: option.value === 'standard' ? '17px' : option.value === 'large' ? '20px' : '23px' }}>Aa</strong>
-                      <span style={{ fontSize: option.value === 'standard' ? '12px' : option.value === 'large' ? '14px' : '16px' }}>{option.sample}</span>
+                      <strong
+                        style={{
+                          fontSize:
+                            option.value === 'standard'
+                              ? '17px'
+                              : option.value === 'large'
+                                ? '20px'
+                                : '23px',
+                        }}
+                      >
+                        Aa
+                      </strong>
+                      <span
+                        style={{
+                          fontSize:
+                            option.value === 'standard'
+                              ? '12px'
+                              : option.value === 'large'
+                                ? '14px'
+                                : '16px',
+                        }}
+                      >
+                        {option.sample}
+                      </span>
                     </span>
                   </button>
                 );
@@ -271,8 +352,9 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
             <div className="h2-settings-note">
               <Info size={17} />
               <span>
-                A configuração fica salva neste navegador e permanece ativa ao navegar entre
-                o painel, os detalhes das vagas e o perfil. Em tamanhos maiores, alguns blocos
+                Esta preferência é armazenada na sua conta H2 Jobs Hub. Ao entrar
+                com a mesma conta em outro dispositivo, o tamanho escolhido será
+                recuperado automaticamente. Em tamanhos maiores, alguns blocos
                 podem ocupar mais altura e exigir rolagem adicional.
               </span>
             </div>
@@ -280,10 +362,23 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
             <button
               type="button"
               className="h2-settings-reset"
-              onClick={() => setFontScale('standard')}
+              onClick={() => handleFontScaleChange('standard')}
+              disabled={isBusy || fontScale === 'standard'}
             >
               Restaurar tamanho padrão
             </button>
+
+            <p className="h2-settings-status" role="status" aria-live="polite">
+              {isBusy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+              {preferenceStatusMessage}
+            </p>
+
+            {saveStatus === 'error' && errorMessage && (
+              <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+                {errorMessage}
+                {' '}Confirme se a migration `user_preferences` já foi executada no Supabase.
+              </p>
+            )}
           </section>
 
           <section className="h2-settings-panel">
@@ -291,7 +386,9 @@ export function SettingsClient({ userEmail }: SettingsClientProps) {
               <span className="h2-settings-panel-icon"><Settings size={21} /></span>
               <div>
                 <h3>Preferência atual</h3>
-                <p className="h2-settings-status"><Check size={14} /> Configuração aplicada automaticamente</p>
+                <p className="h2-settings-status">
+                  <Check size={14} /> Configuração aplicada à plataforma
+                </p>
               </div>
             </div>
             <p className="h2-settings-option-description">
