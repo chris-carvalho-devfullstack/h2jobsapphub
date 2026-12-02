@@ -8,21 +8,30 @@ import {
   ArrowLeft,
   Award,
   Briefcase,
+  BriefcaseBusiness,
+  FileText,
   GraduationCap,
   Home,
   Info,
   Loader2,
   LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Save,
+  Search,
+  Settings,
   ShieldCheck,
   Trash2,
   User,
+  UserRound,
   Wrench,
   X,
 } from 'lucide-react';
 import { createSupabaseBrowser } from '@/lib/supabase/client';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { getProfileCompletion } from '@/lib/profile/completion';
 import type {
   CandidateProfile,
   EducationItem,
@@ -58,6 +67,100 @@ const EMPTY_EDUCATION: EducationItem = {
   year: '',
 };
 
+
+interface ProfileFormSnapshotValues {
+  fullName: string;
+  email: string;
+  phone: string;
+  location: string;
+  passportStatus: 'valid' | 'in_progress' | 'none';
+  preferredVisas: VisaType[];
+  englishLevel: string;
+  driversLicense: string;
+  summaryBase: string;
+  coverLetterNotes: string;
+  workExperience: WorkExperienceItem[];
+  education: EducationItem[];
+  skills: string[];
+  skillInput: string;
+  certifications: string[];
+  certInput: string;
+}
+
+function normalizeTagValues(values: string[], pendingValue = ''): string[] {
+  const uniqueValues = new Map<string, string>();
+  const candidates = [...values, ...pendingValue.split(',')];
+
+  for (const candidate of candidates) {
+    const value = candidate.trim();
+    if (!value) continue;
+
+    const key = value.toLocaleLowerCase();
+    if (!uniqueValues.has(key)) {
+      uniqueValues.set(key, value);
+    }
+  }
+
+  return Array.from(uniqueValues.values());
+}
+
+function normalizeWorkExperience(
+  values: WorkExperienceItem[]
+): WorkExperienceItem[] {
+  return values
+    .map((item) => ({
+      role: item.role.trim(),
+      company: item.company.trim(),
+      location: item.location.trim(),
+      start_date: item.start_date.trim(),
+      end_date: item.end_date.trim(),
+      highlights: item.highlights
+        .map((highlight) => highlight.trim())
+        .filter(Boolean),
+    }))
+    .filter(
+      (item) =>
+        item.role ||
+        item.company ||
+        item.location ||
+        item.start_date ||
+        item.end_date ||
+        item.highlights.length > 0
+    );
+}
+
+function normalizeEducation(values: EducationItem[]): EducationItem[] {
+  return values
+    .map((item) => ({
+      degree: item.degree.trim(),
+      institution: item.institution.trim(),
+      year: item.year.trim(),
+    }))
+    .filter((item) => item.degree || item.institution || item.year);
+}
+
+function createProfileSnapshot(values: ProfileFormSnapshotValues): string {
+  return JSON.stringify({
+    fullName: values.fullName.trim(),
+    email: values.email.trim(),
+    phone: values.phone.trim(),
+    location: values.location.trim(),
+    passportStatus: values.passportStatus,
+    preferredVisas: [...values.preferredVisas].sort(),
+    englishLevel: values.englishLevel.trim(),
+    driversLicense: values.driversLicense.trim(),
+    summaryBase: values.summaryBase.trim(),
+    coverLetterNotes: values.coverLetterNotes.trim(),
+    workExperience: normalizeWorkExperience(values.workExperience),
+    education: normalizeEducation(values.education),
+    skills: normalizeTagValues(values.skills, values.skillInput),
+    certifications: normalizeTagValues(
+      values.certifications,
+      values.certInput
+    ),
+  });
+}
+
 export function ProfileClient({
   initialProfile,
   userId,
@@ -72,14 +175,12 @@ export function ProfileClient({
 
   const [passportStatus, setPassportStatus] = useState<
     'valid' | 'in_progress' | 'none'
-  >(initialProfile?.passport_status ?? 'valid');
+  >(initialProfile?.passport_status ?? 'none');
   const [preferredVisas, setPreferredVisas] = useState<VisaType[]>(
-    initialProfile?.preferred_visas?.length
-      ? initialProfile.preferred_visas
-      : ['H-2A', 'H-2B']
+    initialProfile?.preferred_visas ?? []
   );
   const [englishLevel, setEnglishLevel] = useState(
-    initialProfile?.english_level ?? 'Intermediate (B1-B2)'
+    initialProfile?.english_level ?? ''
   );
   const [driversLicense, setDriversLicense] = useState(
     initialProfile?.drivers_license ?? ''
@@ -112,6 +213,64 @@ export function ProfileClient({
   const [saving, setSaving] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [hasSavedProfile, setHasSavedProfile] = useState(initialProfile !== null);
+  const [savedProfileSnapshot, setSavedProfileSnapshot] = useState(() =>
+    createProfileSnapshot({
+      fullName: initialProfile?.full_name ?? '',
+      email: initialProfile?.email ?? userEmail,
+      phone: initialProfile?.phone ?? '',
+      location: initialProfile?.location ?? '',
+      passportStatus: initialProfile?.passport_status ?? 'none',
+      preferredVisas: initialProfile?.preferred_visas ?? [],
+      englishLevel: initialProfile?.english_level ?? '',
+      driversLicense: initialProfile?.drivers_license ?? '',
+      summaryBase: initialProfile?.summary_base ?? '',
+      coverLetterNotes: initialProfile?.cover_letter_notes ?? '',
+      workExperience: initialProfile?.work_experience ?? [],
+      education: initialProfile?.education ?? [],
+      skills: initialProfile?.skills ?? [],
+      skillInput: '',
+      certifications: initialProfile?.certifications ?? [],
+      certInput: '',
+    })
+  );
+
+  const profileCompletion = getProfileCompletion({
+    full_name: fullName,
+    email,
+    phone,
+    location,
+    passport_status: passportStatus,
+    preferred_visas: preferredVisas,
+    english_level: englishLevel,
+    summary_base: summaryBase,
+    work_experience: workExperience,
+    skills,
+  });
+
+  const initialProfileCompletion = getProfileCompletion(initialProfile);
+
+  const currentProfileSnapshot = createProfileSnapshot({
+    fullName,
+    email,
+    phone,
+    location,
+    passportStatus,
+    preferredVisas,
+    englishLevel,
+    driversLicense,
+    summaryBase,
+    coverLetterNotes,
+    workExperience,
+    education,
+    skills,
+    skillInput,
+    certifications,
+    certInput,
+  });
+  const hasUnsavedChanges = currentProfileSnapshot !== savedProfileSnapshot;
 
   function toggleVisa(visa: VisaType) {
     setPreferredVisas((prev) => {
@@ -186,26 +345,13 @@ export function ProfileClient({
     try {
       const supabase = createSupabaseBrowser();
 
-      const cleanedExperience = workExperience
-        .filter((exp) => exp.role.trim() || exp.company.trim())
-        .map((exp) => ({
-          role: exp.role.trim(),
-          company: exp.company.trim(),
-          location: exp.location.trim(),
-          start_date: exp.start_date.trim(),
-          end_date: exp.end_date.trim(),
-          highlights: exp.highlights
-            .map((h) => h.trim())
-            .filter((h) => h.length > 0),
-        }));
-
-      const cleanedEducation = education
-        .filter((edu) => edu.degree.trim() || edu.institution.trim())
-        .map((edu) => ({
-          degree: edu.degree.trim(),
-          institution: edu.institution.trim(),
-          year: edu.year.trim(),
-        }));
+      const cleanedExperience = normalizeWorkExperience(workExperience);
+      const cleanedEducation = normalizeEducation(education);
+      const cleanedSkills = normalizeTagValues(skills, skillInput);
+      const cleanedCertifications = normalizeTagValues(
+        certifications,
+        certInput
+      );
 
       const payload: CandidateProfile = {
         id: userId,
@@ -220,8 +366,8 @@ export function ProfileClient({
         summary_base: summaryBase.trim() || null,
         work_experience: cleanedExperience,
         education: cleanedEducation,
-        skills,
-        certifications,
+        skills: cleanedSkills,
+        certifications: cleanedCertifications,
         cover_letter_notes: coverLetterNotes.trim() || null,
       };
 
@@ -231,10 +377,48 @@ export function ProfileClient({
 
       if (error) throw error;
 
-      toast.success('Perfil salvo! O Gemini já usará esses dados nos seus CVs.', {
-        id: toastId,
-      });
-      router.refresh();
+      // Sincroniza os campos auxiliares de tags com o conteúdo efetivamente salvo.
+      setSkills(cleanedSkills);
+      setCertifications(cleanedCertifications);
+      setSkillInput('');
+      setCertInput('');
+      setHasSavedProfile(true);
+      setSavedProfileSnapshot(
+        createProfileSnapshot({
+          fullName: payload.full_name,
+          email: payload.email,
+          phone: payload.phone,
+          location: payload.location,
+          passportStatus: payload.passport_status,
+          preferredVisas: payload.preferred_visas,
+          englishLevel: payload.english_level,
+          driversLicense: payload.drivers_license ?? '',
+          summaryBase: payload.summary_base ?? '',
+          coverLetterNotes: payload.cover_letter_notes ?? '',
+          workExperience: cleanedExperience,
+          education: cleanedEducation,
+          skills: cleanedSkills,
+          skillInput: '',
+          certifications: cleanedCertifications,
+          certInput: '',
+        })
+      );
+
+      const savedProfileCompletion = getProfileCompletion(payload);
+
+      if (savedProfileCompletion.complete) {
+        toast.success(
+          'Perfil completo! Acesso ao dashboard liberado.',
+          { id: toastId }
+        );
+        router.push('/');
+      } else {
+        toast.success(
+          'Alterações salvas. Complete os requisitos restantes para liberar o dashboard.',
+          { id: toastId }
+        );
+        router.refresh();
+      }
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Erro ao salvar perfil.';
@@ -257,45 +441,246 @@ export function ProfileClient({
     }
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 pb-28 text-slate-100 md:pb-14">
-      {/* Topbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5">
-          <Link
-            href="/"
-            className="cursor-pointer inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
-          </Link>
+  const navItems = [
+    { label: 'H2 Jobs Hub', href: '/', Icon: Home },
+    { label: 'Job Intelligence', href: '/', Icon: Search },
+    { label: 'Candidate Center', href: '/perfil', Icon: UserRound, active: true },
+    { label: 'Career Documents', href: '#career-documents', Icon: FileText, disabled: true },
+    { label: 'Visa Intelligence', href: '#visa-intelligence', Icon: ShieldCheck, disabled: true },
+    { label: 'Application Center', href: '#application-center', Icon: BriefcaseBusiness, disabled: true },
+    { label: 'Configurações', href: '/configuracoes', Icon: Settings },
+  ];
 
-          <button
-            type="button"
-            onClick={() => setLogoutModalOpen(true)}
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-slate-800 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sair
-          </button>
+  function renderSidebar(isMobile = false) {
+    const collapsed = !isMobile && sidebarCollapsed;
+
+    return (
+      <aside
+        className={`h2-sidebar ${collapsed ? 'is-collapsed' : ''} ${
+          isMobile ? 'is-mobile-drawer' : 'is-desktop-sidebar'
+        } ${isMobile && mobileMenuOpen ? 'is-mobile-open' : ''}`}
+        aria-label="Navegação principal"
+      >
+        <div className="h2-sidebar-top">
+          <div className="h2-sidebar-brand-row">
+            <Link
+              href="/"
+              className="h2-sidebar-brand"
+              aria-label="H2 Jobs Hub - início"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <span className="h2-sidebar-brand-mark">
+                <BriefcaseBusiness size={19} strokeWidth={2.1} />
+              </span>
+              <span className="h2-sidebar-brand-copy">
+                <strong>H2 Jobs Hub</strong>
+                <small>DOL H-2A &amp; H-2B</small>
+              </span>
+            </Link>
+
+            {isMobile ? (
+              <button
+                type="button"
+                className="h2-sidebar-close"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
+              >
+                <X size={19} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="h2-sidebar-collapse"
+                onClick={() => setSidebarCollapsed((value) => !value)}
+                aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+              >
+                {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+              </button>
+            )}
+          </div>
+
+          <div className="h2-sidebar-section-label">WORKSPACE</div>
+          <nav className="h2-sidebar-nav">
+            {navItems.map((item) => {
+              const Icon = item.Icon;
+              const content = (
+                <span className="h2-sidebar-nav-main">
+                  <Icon size={18} strokeWidth={1.9} />
+                  <span className="h2-sidebar-nav-label">{item.label}</span>
+                </span>
+              );
+
+              if (item.disabled) {
+                return (
+                  <div
+                    key={item.label}
+                    className="h2-sidebar-nav-item is-disabled"
+                    aria-disabled="true"
+                    title={collapsed ? `${item.label} — em breve` : undefined}
+                  >
+                    {content}
+                    <span className="h2-sidebar-soon">Em breve</span>
+                  </div>
+                );
+              }
+
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className={`h2-sidebar-nav-item ${item.active ? 'is-active' : ''}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  title={collapsed ? item.label : undefined}
+                >
+                  {content}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
-      </header>
 
-      <main className="mx-auto max-w-4xl px-4 pt-6">
-        <div className="mb-6">
-          <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+        <div className="h2-sidebar-bottom">
+          <div className="h2-ai-status">
+            <span className="h2-ai-status-dot" />
+            <span className="h2-ai-status-label">GEMINI AI ENGINE</span>
+          </div>
+          <p className="h2-sidebar-ai-copy">
+            Seu perfil profissional alimenta a análise de oportunidades e a preparação de documentos.
+          </p>
+          <div className="h2-sidebar-version">H2 JOBS HUB <span>·</span> CANDIDATE CENTER</div>
+        </div>
+      </aside>
+    );
+  }
+
+  const accountInitials = fullName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase() || 'H2';
+
+  return (
+    <div className={`h2-app-shell h2-theme-light ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
+      {renderSidebar(false)}
+
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="h2-mobile-backdrop"
+          aria-label="Fechar menu de navegação"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      {renderSidebar(true)}
+
+      <div className="h2-workspace">
+        <header className="h2-topbar">
+          <div className="h2-topbar-left">
+            <button
+              type="button"
+              className="h2-mobile-menu-button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de navegação"
+            >
+              <Menu size={21} />
+            </button>
+            <div className="h2-topbar-heading">
+              <span className="h2-topbar-kicker">CANDIDATE CENTER / PROFILE</span>
+              <h1>Meu perfil profissional</h1>
+              <p>Dados do candidato para currículos ATS e candidaturas H-2A / H-2B</p>
+            </div>
+          </div>
+
+          <div className="h2-topbar-actions">
+            {initialProfileCompletion.complete ? (
+              <Link href="/" className="h2-detail-back-link h2-profile-return">
+                <ArrowLeft size={15} /> Voltar ao painel
+              </Link>
+            ) : (
+              <span className="h2-profile-required-pill">Cadastro obrigatório</span>
+            )}
+            <div className="h2-account-identity" title={userEmail}>
+              <span className="h2-account-avatar">{accountInitials}</span>
+              <span className="h2-account-copy">
+                <strong>{userEmail}</strong>
+                <small>Área do candidato</small>
+              </span>
+            </div>
+            <button type="button" className="h2-profile-logout" onClick={() => setLogoutModalOpen(true)}>
+              <LogOut size={15} /> Sair
+            </button>
+          </div>
+        </header>
+
+      <main className="h2-profile-main">
+        <div className="h2-profile-intro">
+          <span className="h2-profile-eyebrow">CANDIDATE CENTER</span>
+          <h2>
             Meu Perfil (Currículo Padrão EUA)
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          </h2>
+          <p>
             Preencha em português ou inglês. O Gemini traduz e adapta tudo para
             o formato americano ATS de 1 página em cada vaga.
           </p>
         </div>
 
+        {/* Progresso e requisitos obrigatórios do perfil */}
+        <section className="h2-profile-progress">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3>
+                {profileCompletion.complete
+                  ? 'Perfil profissional completo'
+                  : 'Complete seu perfil profissional'}
+              </h3>
+              <p className="h2-profile-progress-count">
+                {profileCompletion.completedCount} de {profileCompletion.totalCount} requisitos concluídos
+              </p>
+            </div>
+            <span className="h2-profile-progress-percent">
+              {profileCompletion.percent}%
+            </span>
+          </div>
+
+          <div className="h2-profile-progress-track">
+            <div
+              className="h2-profile-progress-fill"
+              style={{ width: `${profileCompletion.percent}%` }}
+            />
+          </div>
+
+          {profileCompletion.missing.length > 0 ? (
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold text-slate-700">
+                Para liberar o dashboard:
+              </p>
+              <ul className="space-y-2">
+                {profileCompletion.missing.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-start gap-2 text-xs text-slate-600"
+                  >
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#B22234]" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="h2-profile-completion-success">
+              Todos os requisitos obrigatórios foram preenchidos. Salve seu perfil para liberar o dashboard.
+            </p>
+          )}
+        </section>
+
         {/* Aviso Padrão Americano */}
-        <div className="mb-6 flex items-start gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-xs text-emerald-200">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-          <p className="leading-relaxed">
+        <div className="h2-profile-notice">
+          <span className="h2-profile-notice-icon"><Info size={19} /></span>
+          <p>
             <strong>Regra ATS dos EUA:</strong> nunca inclua foto, idade, data
             de nascimento, CPF ou estado civil. Nosso gerador de PDF já segue o
             padrão americano focado em experiência prática, disponibilidade e
@@ -303,17 +688,17 @@ export function ProfileClient({
           </p>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-6">
+        <form onSubmit={handleSave} className="h2-profile-form">
           {/* 1. Dados Pessoais e Contato */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
-              <User className="h-4 w-4 text-emerald-400" />
+          <section className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <h2 className="h2-profile-section-title mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+              <User className="h-4 w-4 text-[#163A70]" />
               1. Dados de Contato
             </h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Nome Completo *
                 </label>
                 <input
@@ -322,12 +707,12 @@ export function ProfileClient({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Ex: João Silva"
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   E-mail Profissional *
                 </label>
                 <input
@@ -336,12 +721,12 @@ export function ProfileClient({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu.nome@email.com"
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Telefone / WhatsApp (com +55) *
                 </label>
                 <input
@@ -350,12 +735,12 @@ export function ProfileClient({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+55 35 99999-9999"
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Cidade / Estado / País *
                 </label>
                 <input
@@ -364,22 +749,22 @@ export function ProfileClient({
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="Poços de Caldas, MG, Brazil"
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
             </div>
           </section>
 
           {/* 2. Elegibilidade H-2, Idioma e CNH */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+          <section className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <h2 className="h2-profile-section-title mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+              <ShieldCheck className="h-4 w-4 text-[#163A70]" />
               2. Elegibilidade H-2, Inglês e CNH
             </h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Status do Passaporte
                 </label>
                 <select
@@ -389,7 +774,7 @@ export function ProfileClient({
                       e.target.value as 'valid' | 'in_progress' | 'none'
                     )
                   }
-                  className="cursor-pointer w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field cursor-pointer w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-[#163A70] focus:outline-none"
                 >
                   <option value="valid">Passaporte Válido</option>
                   <option value="in_progress">Em emissão / Renovação</option>
@@ -398,14 +783,15 @@ export function ProfileClient({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Nível de Inglês
                 </label>
                 <select
                   value={englishLevel}
                   onChange={(e) => setEnglishLevel(e.target.value)}
-                  className="cursor-pointer w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field cursor-pointer w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 focus:border-[#163A70] focus:outline-none"
                 >
+                  <option value="">Selecione seu nível</option>
                   {ENGLISH_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
                       {lvl}
@@ -415,7 +801,7 @@ export function ProfileClient({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Vistos de Interesse
                 </label>
                 <div className="flex gap-2">
@@ -428,7 +814,7 @@ export function ProfileClient({
                         onClick={() => toggleVisa(visa)}
                         className={`cursor-pointer flex-1 rounded-xl border py-2.5 text-xs font-semibold transition ${
                           active
-                            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
+                            ? 'border-[#163A70] bg-[#eaf0fb] text-[#163A70]'
                             : 'border-slate-800 bg-slate-950 text-slate-400 hover:bg-slate-800'
                         }`}
                       >
@@ -440,7 +826,7 @@ export function ProfileClient({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   CNH / Habilitação (Opcional)
                 </label>
                 <input
@@ -448,22 +834,22 @@ export function ProfileClient({
                   value={driversLicense}
                   onChange={(e) => setDriversLicense(e.target.value)}
                   placeholder="Ex: CNH Categoria B (válida) ou Categoria D"
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
             </div>
           </section>
 
           {/* 3. Resumo Base e Notas para Cover Letter */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-white">
-              <Briefcase className="h-4 w-4 text-emerald-400" />
+          <section className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+            <h2 className="h2-profile-section-title mb-4 flex items-center gap-2 text-sm font-semibold text-white">
+              <Briefcase className="h-4 w-4 text-[#163A70]" />
               3. Resumo Profissional &amp; Disponibilidade
             </h2>
 
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Resumo Base (quem você é e seus pontos fortes)
                 </label>
                 <textarea
@@ -471,12 +857,12 @@ export function ProfileClient({
                   value={summaryBase}
                   onChange={(e) => setSummaryBase(e.target.value)}
                   placeholder="Ex: Profissional dedicado com experiência prática em operação de equipamentos, manutenção geral e trabalho em equipe sob ritmo intenso..."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                <label className="h2-profile-label mb-1.5 block text-xs font-medium text-slate-300">
                   Notas Extras para a Cover Letter (disponibilidade, resistência
                   física, motivação)
                 </label>
@@ -485,17 +871,17 @@ export function ProfileClient({
                   value={coverLetterNotes}
                   onChange={(e) => setCoverLetterNotes(e.target.value)}
                   placeholder="Ex: Disponibilidade imediata para toda a temporada, acostumado com trabalho ao ar livre e turnos longos, foco em pontualidade e segurança."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
               </div>
             </div>
           </section>
 
           {/* 4. Experiência Profissional */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+          <section className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Briefcase className="h-4 w-4 text-emerald-400" />
+              <h2 className="h2-profile-section-title flex items-center gap-2 text-sm font-semibold text-white">
+                <Briefcase className="h-4 w-4 text-[#163A70]" />
                 4. Experiência Profissional
               </h2>
               <button
@@ -503,7 +889,7 @@ export function ProfileClient({
                 onClick={() =>
                   setWorkExperience((prev) => [...prev, { ...EMPTY_EXPERIENCE }])
                 }
-                className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition hover:bg-slate-800"
+                className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-[#163A70] transition hover:bg-slate-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Adicionar
@@ -514,7 +900,7 @@ export function ProfileClient({
               {workExperience.map((exp, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"
+                  className="h2-profile-field rounded-xl border border-slate-800 bg-slate-950/70 p-4"
                 >
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-400">
@@ -540,7 +926,7 @@ export function ProfileClient({
                         updateExperience(idx, 'role', e.target.value)
                       }
                       placeholder="Cargo (Ex: Auxiliar Agrícola / Operador)"
-                      className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                      className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                     />
                     <input
                       type="text"
@@ -549,7 +935,7 @@ export function ProfileClient({
                         updateExperience(idx, 'company', e.target.value)
                       }
                       placeholder="Empresa / Fazenda"
-                      className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                      className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                     />
                     <input
                       type="text"
@@ -558,7 +944,7 @@ export function ProfileClient({
                         updateExperience(idx, 'location', e.target.value)
                       }
                       placeholder="Cidade, Estado (Ex: Poços de Caldas, MG)"
-                      className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                      className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -568,7 +954,7 @@ export function ProfileClient({
                           updateExperience(idx, 'start_date', e.target.value)
                         }
                         placeholder="Início (01/2023)"
-                        className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                        className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                       />
                       <input
                         type="text"
@@ -577,13 +963,13 @@ export function ProfileClient({
                           updateExperience(idx, 'end_date', e.target.value)
                         }
                         placeholder="Fim (Atual)"
-                        className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                        className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                       />
                     </div>
                   </div>
 
                   <div className="mt-3">
-                    <label className="mb-1 block text-[11px] text-slate-400">
+                    <label className="h2-profile-label mb-1 block text-[11px] text-slate-400">
                       Principais atividades (uma por linha)
                     </label>
                     <textarea
@@ -599,7 +985,7 @@ export function ProfileClient({
                       placeholder={
                         'Operação de roçadeiras e manutenção de áreas verdes\nCarga e descarga de insumos e organização de estoque'
                       }
-                      className="w-full rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                      className="h2-profile-field w-full rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -610,9 +996,9 @@ export function ProfileClient({
           {/* 5. Habilidades e Certificações */}
           <section className="grid gap-6 sm:grid-cols-2">
             {/* Skills */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                <Wrench className="h-4 w-4 text-emerald-400" />
+            <div className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <h2 className="h2-profile-section-title mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+                <Wrench className="h-4 w-4 text-[#163A70]" />
                 5. Habilidades Práticas
               </h2>
 
@@ -628,14 +1014,14 @@ export function ProfileClient({
                     }
                   }}
                   placeholder="Ex: Trator, Paisagismo, Limpeza"
-                  className="flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() =>
                     handleAddTag(skillInput, skills, setSkills, setSkillInput)
                   }
-                  className="cursor-pointer rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
+                  className="h2-profile-add-button cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition"
                 >
                   Add
                 </button>
@@ -645,7 +1031,7 @@ export function ProfileClient({
                 {skills.map((skill) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#eaf0fb] px-2.5 py-1 text-xs font-medium text-[#163A70]"
                   >
                     {skill}
                     <button
@@ -653,7 +1039,7 @@ export function ProfileClient({
                       onClick={() =>
                         setSkills((prev) => prev.filter((s) => s !== skill))
                       }
-                      className="cursor-pointer text-emerald-200 hover:text-white"
+                      className="cursor-pointer text-[#163A70] hover:text-white"
                       aria-label={`Remover ${skill}`}
                     >
                       <X className="h-3 w-3" />
@@ -664,9 +1050,9 @@ export function ProfileClient({
             </div>
 
             {/* Certificações */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                <Award className="h-4 w-4 text-emerald-400" />
+            <div className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+              <h2 className="h2-profile-section-title mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+                <Award className="h-4 w-4 text-[#163A70]" />
                 6. Certificações / Cursos
               </h2>
 
@@ -687,7 +1073,7 @@ export function ProfileClient({
                     }
                   }}
                   placeholder="Ex: Empilhadeira, NR-35, Primeiros Socorros"
-                  className="flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+                  className="h2-profile-field min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -699,7 +1085,7 @@ export function ProfileClient({
                       setCertInput
                     )
                   }
-                  className="cursor-pointer rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
+                  className="h2-profile-add-button cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold transition"
                 >
                   Add
                 </button>
@@ -731,10 +1117,10 @@ export function ProfileClient({
           </section>
 
           {/* 7. Formação Acadêmica */}
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+          <section className="h2-profile-section rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <GraduationCap className="h-4 w-4 text-emerald-400" />
+              <h2 className="h2-profile-section-title flex items-center gap-2 text-sm font-semibold text-white">
+                <GraduationCap className="h-4 w-4 text-[#163A70]" />
                 7. Formação Acadêmica (Opcional)
               </h2>
               <button
@@ -742,7 +1128,7 @@ export function ProfileClient({
                 onClick={() =>
                   setEducation((prev) => [...prev, { ...EMPTY_EDUCATION }])
                 }
-                className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition hover:bg-slate-800"
+                className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-[#163A70] transition hover:bg-slate-800"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Adicionar
@@ -768,7 +1154,7 @@ export function ProfileClient({
                         updateEducation(idx, 'degree', e.target.value)
                       }
                       placeholder="Curso / Grau"
-                      className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none sm:col-span-5"
+                      className="h2-profile-field rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none sm:col-span-5"
                     />
                     <input
                       type="text"
@@ -777,7 +1163,7 @@ export function ProfileClient({
                         updateEducation(idx, 'institution', e.target.value)
                       }
                       placeholder="Instituição"
-                      className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none sm:col-span-4"
+                      className="h2-profile-field rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none sm:col-span-4"
                     />
                     <input
                       type="text"
@@ -786,7 +1172,7 @@ export function ProfileClient({
                         updateEducation(idx, 'year', e.target.value)
                       }
                       placeholder="Ano"
-                      className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none sm:col-span-2"
+                      className="h2-profile-field rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-[#163A70] focus:outline-none sm:col-span-2"
                     />
                     <button
                       type="button"
@@ -806,39 +1192,35 @@ export function ProfileClient({
           <div className="sticky bottom-16 z-20 md:static">
             <button
               type="submit"
-              disabled={saving}
-              className="cursor-pointer flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-bold text-white shadow-xl transition hover:bg-emerald-500 disabled:opacity-50"
+              disabled={saving || !hasUnsavedChanges}
+              className="h2-profile-save-button cursor-pointer flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold shadow-sm transition"
+              aria-live="polite"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Save className="h-4 w-4" />
               )}
-              {saving ? 'Salvando perfil...' : 'Salvar Perfil Padrão Americano'}
+              {saving
+                ? 'Salvando alterações...'
+                : hasUnsavedChanges
+                  ? hasSavedProfile
+                    ? 'Salvar alterações'
+                    : 'Salvar perfil'
+                  : hasSavedProfile
+                    ? 'Perfil salvo'
+                    : 'Preencha os campos para salvar'}
             </button>
           </div>
         </form>
       </main>
 
-      {/* Navegação Mobile Inferior */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-slate-800 bg-slate-950/95 py-2.5 backdrop-blur-md md:hidden">
-        <Link
-          href="/"
-          className="flex flex-col items-center gap-1 text-xs font-medium text-slate-400 hover:text-white"
-        >
-          <Home className="h-5 w-5" />
-          Início
-        </Link>
-        <Link
-          href="/perfil"
-          className="flex flex-col items-center gap-1 text-xs font-medium text-emerald-400"
-        >
-          <User className="h-5 w-5" />
-          Perfil EUA
-        </Link>
-      </nav>
+        <footer className="h2-dashboard-footer">
+          <span>H2 JOBS HUB <b>·</b> CANDIDATE CENTER</span>
+          <span>Perfil profissional utilizado para preparar documentos e candidaturas.</span>
+        </footer>
+      </div>
 
-      {/* Modal de Logout */}
       <ConfirmModal
         open={logoutModalOpen}
         title="Sair da conta?"

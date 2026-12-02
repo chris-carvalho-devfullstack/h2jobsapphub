@@ -1,27 +1,40 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import type { LucideIcon } from 'lucide-react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpRight,
   Award,
+  BriefcaseBusiness,
   Building2,
+  CalendarDays,
   Calculator,
-  Calendar,
   CheckCircle2,
   Copy,
   DollarSign,
   Download,
   ExternalLink,
+  FileCheck2,
   FileText,
   Home,
   Mail,
   MapPin,
+  Menu,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   Save,
+  Search,
+  ShieldCheck,
+  Settings,
   Sparkles,
+  UserRound,
+  X,
 } from 'lucide-react';
 import { createSupabaseBrowser } from '@/lib/supabase/client';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -36,48 +49,30 @@ interface JobDetailClientProps {
   initialApplication: UserApplication | null;
   initialPdfUrl: string | null;
   userId: string;
+  userEmail?: string;
 }
+
+type NavItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  badge?: string;
+  disabled?: boolean;
+  active?: boolean;
+};
 
 const STATUS_OPTIONS: Array<{
   value: ApplicationStatus;
   label: string;
-  activeClass: string;
+  className: string;
 }> = [
-  {
-    value: 'queued',
-    label: 'Na Fila',
-    activeClass: 'border-slate-500 bg-slate-800 text-white',
-  },
-  {
-    value: 'ready',
-    label: 'Pronta',
-    activeClass: 'border-emerald-500 bg-emerald-500/20 text-emerald-300',
-  },
-  {
-    value: 'applied',
-    label: 'Aplicada',
-    activeClass: 'border-sky-500 bg-sky-500/20 text-sky-300',
-  },
-  {
-    value: 'responded',
-    label: 'Com Retorno',
-    activeClass: 'border-amber-500 bg-amber-500/20 text-amber-300',
-  },
-  {
-    value: 'interview',
-    label: 'Entrevista',
-    activeClass: 'border-violet-500 bg-violet-500/20 text-violet-300',
-  },
-  {
-    value: 'rejected',
-    label: 'Recusada',
-    activeClass: 'border-rose-500 bg-rose-500/20 text-rose-300',
-  },
-  {
-    value: 'ignored',
-    label: 'Ignorar',
-    activeClass: 'border-slate-700 bg-slate-900 text-slate-400',
-  },
+  { value: 'queued', label: 'Na fila', className: 'h2-status-queued' },
+  { value: 'ready', label: 'Pronta', className: 'h2-status-ready' },
+  { value: 'applied', label: 'Aplicada', className: 'h2-status-applied' },
+  { value: 'responded', label: 'Com retorno', className: 'h2-status-responded' },
+  { value: 'interview', label: 'Entrevista', className: 'h2-status-interview' },
+  { value: 'rejected', label: 'Recusada', className: 'h2-status-rejected' },
+  { value: 'ignored', label: 'Ignorar', className: 'h2-status-ignored' },
 ];
 
 function formatDateBr(iso: string | null): string {
@@ -87,34 +82,45 @@ function formatDateBr(iso: string | null): string {
   return `${day}/${month}/${year}`;
 }
 
+function formatMoney(value: number): string {
+  return value.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 2,
+  });
+}
+
+function getInitials(email: string): string {
+  const name = email.split('@')[0] ?? '';
+  const parts = name.split(/[._-]/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase() || 'H2';
+}
+
 export function JobDetailClient({
   job,
   initialApplication,
   initialPdfUrl,
   userId,
+  userEmail = '',
 }: JobDetailClientProps) {
-  const [application, setApplication] = useState<UserApplication | null>(
-    initialApplication
-  );
+  const [application, setApplication] = useState<UserApplication | null>(initialApplication);
   const [pdfUrl, setPdfUrl] = useState<string | null>(initialPdfUrl);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
-
-  const [status, setStatus] = useState<ApplicationStatus>(
-    initialApplication?.status ?? 'queued'
-  );
+  const [status, setStatus] = useState<ApplicationStatus>(initialApplication?.status ?? 'queued');
   const [notes, setNotes] = useState(initialApplication?.notes ?? '');
   const [interviewDate, setInterviewDate] = useState(
-    initialApplication?.interview_date
-      ? initialApplication.interview_date.slice(0, 16)
-      : ''
+    initialApplication?.interview_date ? initialApplication.interview_date.slice(0, 16) : ''
   );
-
   const [usdToBrl, setUsdToBrl] = useState('5.80');
   const [confirmAiOpen, setConfirmAiOpen] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [savingPipeline, setSavingPipeline] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Calculadora automática da temporada
   const seasonEstimate = useMemo(() => {
     const rate = job.hourly_wage ?? 0;
     const hours = job.weekly_hours > 0 ? job.weekly_hours : 40;
@@ -122,8 +128,8 @@ export function JobDetailClient({
 
     let weeks = 0;
     if (job.start_date && job.end_date) {
-      const start = new Date(job.start_date);
-      const end = new Date(job.end_date);
+      const start = new Date(`${job.start_date}T00:00:00`);
+      const end = new Date(`${job.end_date}T00:00:00`);
       const diffMs = end.getTime() - start.getTime();
       if (diffMs > 0) {
         weeks = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24 * 7)));
@@ -150,6 +156,16 @@ export function JobDetailClient({
       .join(', ')
   );
 
+  const navItems: NavItem[] = [
+    { label: 'H2 Jobs Hub', href: '/', icon: Home },
+    { label: 'Job Intelligence', href: '/#job-intelligence', icon: Search, badge: 'DOL', active: true },
+    { label: 'Candidate Center', href: '/perfil', icon: UserRound },
+    { label: 'Career Documents', href: '/#career-documents', icon: FileText, disabled: true },
+    { label: 'Visa Intelligence', href: '/#visa-intelligence', icon: ShieldCheck, disabled: true },
+    { label: 'Application Center', href: '/#application-center', icon: BriefcaseBusiness, badge: application ? '1' : undefined },
+    { label: 'Configurações', href: '/configuracoes', icon: Settings },
+  ];
+
   async function refreshSignedPdfUrl(pdfPath: string) {
     const supabase = createSupabaseBrowser();
     const { data, error } = await supabase.storage
@@ -164,7 +180,7 @@ export function JobDetailClient({
   async function handleGenerateAi() {
     setGeneratingAi(true);
     const toastId = toast.loading(
-      'Gerando CV padrão americano (PDF) e Cover Letter com Gemini...'
+      'Gerando currículo americano (PDF) e Cover Letter com Gemini...'
     );
 
     try {
@@ -191,7 +207,7 @@ export function JobDetailClient({
         await refreshSignedPdfUrl(data.application.pdf_path);
       }
 
-      toast.success('CV PDF e Cover Letter gerados com sucesso!', {
+      toast.success('Currículo PDF e Cover Letter gerados com sucesso!', {
         id: toastId,
       });
       setConfirmAiOpen(false);
@@ -238,8 +254,7 @@ export function JobDetailClient({
       setStatus(targetStatus);
       toast.success('Status e anotações salvos!');
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Erro ao atualizar status.';
+      const message = err instanceof Error ? err.message : 'Erro ao atualizar status.';
       toast.error(message);
     } finally {
       setSavingPipeline(false);
@@ -255,463 +270,474 @@ export function JobDetailClient({
     }
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 pb-16 text-slate-100">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5">
-          <Link
-            href="/"
-            className="cursor-pointer inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar para Dashboard
-          </Link>
+  function renderSidebar(isMobile = false) {
+    const collapsed = !isMobile && sidebarCollapsed;
 
-          <button
-            type="button"
-            disabled={generatingAi}
-            onClick={() => setConfirmAiOpen(true)}
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
-          >
-            <Sparkles className="h-4 w-4" />
-            {application?.pdf_path ? 'Regerar CV com IA' : 'Gerar CV + Cover Letter'}
-          </button>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-6 px-4 pt-6">
-        {/* Cabeçalho da Vaga */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:p-6">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                job.visa_type === 'H-2A'
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-sky-500/15 text-sky-300'
-              }`}
+    return (
+      <aside
+        className={`h2-sidebar ${collapsed ? 'is-collapsed' : ''} ${
+          isMobile ? 'is-mobile-drawer' : 'is-desktop-sidebar'
+        } ${isMobile && mobileMenuOpen ? 'is-mobile-open' : ''}`}
+        aria-label="Navegação principal"
+      >
+        <div className="h2-sidebar-top">
+          <div className="h2-sidebar-brand-row">
+            <Link
+              href="/"
+              className="h2-sidebar-brand"
+              aria-label="H2 Jobs Hub - início"
+              onClick={() => setMobileMenuOpen(false)}
             >
-              Visto {job.visa_type}
-            </span>
-            <span className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-300">
-              {job.case_number}
-            </span>
-            {job.employer_h2_history_count > 1 && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300">
-                <Award className="h-3.5 w-3.5" />
-                Patrocinador Recorrente ({job.employer_h2_history_count} registros)
+              <span className="h2-sidebar-brand-mark">
+                <BriefcaseBusiness size={19} strokeWidth={2.1} />
               </span>
-            )}
-            {application?.match_score !== null &&
-              application?.match_score !== undefined && (
-                <span className="ml-auto rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300">
-                  Match IA: {application.match_score}%
-                </span>
-              )}
-          </div>
+              <span className="h2-sidebar-brand-copy">
+                <strong>H2 Jobs Hub</strong>
+                <small>DOL H-2A &amp; H-2B</small>
+              </span>
+            </Link>
 
-          <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-            {job.title}
-          </h1>
-          <p className="mt-1 flex items-center gap-2 text-sm font-medium text-slate-300">
-            <Building2 className="h-4 w-4 text-slate-400" />
-            {job.employer_name}
-          </p>
-
-          <div className="mt-4 grid gap-3 border-t border-slate-800/80 pt-4 text-xs text-slate-300 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex items-start gap-2">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <div>
-                <p className="font-semibold text-white">Localização</p>
-                <p className="text-slate-400">
-                  {[job.address, job.city, job.state].filter(Boolean).join(', ') ||
-                    'EUA'}
-                </p>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${mapsQuery}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-0.5 inline-flex items-center gap-1 text-emerald-400 hover:underline"
-                >
-                  Ver no Google Maps
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <DollarSign className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <div>
-                <p className="font-semibold text-white">Remuneração</p>
-                <p className="text-slate-400">
-                  {job.hourly_wage
-                    ? `$${job.hourly_wage.toFixed(2)} / hora`
-                    : 'A combinar'}
-                </p>
-                <p className="text-slate-500">{job.weekly_hours}h por semana</p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <div>
-                <p className="font-semibold text-white">Temporada</p>
-                <p className="text-slate-400">
-                  {formatDateBr(job.start_date)} até {formatDateBr(job.end_date)}
-                </p>
-                <p className="text-slate-500">
-                  Publicado: {formatDateBr(job.published_at)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <Home className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <div>
-                <p className="font-semibold text-white">Moradia</p>
-                <p className="text-slate-400">
-                  {job.housing_info ?? 'Verificar na descrição'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Red Flags */}
-          {job.red_flags.length > 0 && (
-            <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5">
-              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-rose-300">
-                <AlertTriangle className="h-4 w-4" />
-                Pontos de Atenção (Red Flags detectados)
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {job.red_flags.map((flag) => (
-                  <span
-                    key={flag}
-                    className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-200"
-                  >
-                    {flag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Coluna Esquerda (2/3): Descrição + Central de Candidatura IA */}
-          <div className="space-y-6 lg:col-span-2">
-            {/* Central de CV PDF e Cover Letter */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-base font-semibold text-white">
-                  <FileText className="h-5 w-5 text-emerald-400" />
-                  Currículo Americano &amp; Cover Letter
-                </h2>
-
-                {pdfUrl && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowPdfPreview((prev) => !prev)}
-                      className="cursor-pointer rounded-xl border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-                    >
-                      {showPdfPreview ? 'Ocultar Preview' : 'Visualizar PDF'}
-                    </button>
-                    <a
-                      href={pdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={`CV-${job.case_number}.pdf`}
-                      className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Baixar PDF
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              {!application?.cover_letter ? (
-                <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-6 text-center">
-                  <p className="text-sm text-slate-400">
-                    Você ainda não gerou o currículo adaptado para esta vaga.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmAiOpen(true)}
-                    className="cursor-pointer mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    Gerar agora com Gemini
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {showPdfPreview && pdfUrl && (
-                    <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-                      <iframe
-                        src={pdfUrl}
-                        title="Preview do Currículo PDF"
-                        className="h-[520px] w-full"
-                      />
-                    </div>
-                  )}
-
-                  {application.email_subject && (
-                    <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5">
-                      <div className="mb-1 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-400">
-                          Assunto do E-mail (EN)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyText(
-                              application.email_subject ?? '',
-                              'Assunto'
-                            )
-                          }
-                          className="cursor-pointer inline-flex items-center gap-1 text-xs text-emerald-400 hover:underline"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                          Copiar
-                        </button>
-                      </div>
-                      <p className="text-sm text-slate-100">
-                        {application.email_subject}
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-400">
-                        Cover Letter (EN)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopyText(
-                            application.cover_letter ?? '',
-                            'Cover Letter'
-                          )
-                        }
-                        className="cursor-pointer inline-flex items-center gap-1 text-xs text-emerald-400 hover:underline"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        Copiar texto
-                      </button>
-                    </div>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-slate-200">
-                      {application.cover_letter}
-                    </p>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Descrição e Requisitos */}
-            <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <div>
-                <h2 className="mb-2 text-base font-semibold text-white">
-                  Descrição das Atividades (DOL)
-                </h2>
-                <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">
-                  {job.description ?? 'Descrição detalhada não fornecida no feed.'}
-                </p>
-              </div>
-
-              {job.requirements && (
-                <div className="border-t border-slate-800 pt-4">
-                  <h3 className="mb-2 text-sm font-semibold text-white">
-                    Requisitos Especiais
-                  </h3>
-                  <p className="whitespace-pre-line text-sm leading-relaxed text-slate-300">
-                    {job.requirements}
-                  </p>
-                </div>
-              )}
-            </section>
-          </div>
-
-          {/* Coluna Direita (1/3): Pipeline + Calculadora + Contato */}
-          <div className="space-y-6">
-            {/* Controle de Status (Pipeline) */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                Controle de Candidatura
-              </h2>
-
-              <div className="mb-4 flex flex-wrap gap-1.5">
-                {STATUS_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={savingPipeline}
-                    onClick={() => handleSavePipeline(opt.value)}
-                    className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                      status === opt.value
-                        ? opt.activeClass
-                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {status === 'interview' && (
-                <div className="mb-3">
-                  <label
-                    htmlFor="interview-date"
-                    className="mb-1 block text-xs font-medium text-slate-300"
-                  >
-                    Data e Hora da Entrevista
-                  </label>
-                  <input
-                    id="interview-date"
-                    type="datetime-local"
-                    value={interviewDate}
-                    onChange={(e) => setInterviewDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              )}
-
-              <div className="mb-3">
-                <label
-                  htmlFor="job-notes"
-                  className="mb-1 block text-xs font-medium text-slate-300"
-                >
-                  Anotações (retorno, recrutador, link)
-                </label>
-                <textarea
-                  id="job-notes"
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ex: Enviei e-mail dia 02/12, recrutador respondeu pedindo WhatsApp..."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
+            {isMobile ? (
               <button
                 type="button"
-                disabled={savingPipeline}
-                onClick={() => handleSavePipeline()}
-                className="cursor-pointer flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-800 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
+                className="h2-sidebar-close"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
               >
-                <Save className="h-3.5 w-3.5" />
-                {savingPipeline ? 'Salvando...' : 'Salvar Anotações'}
+                <X size={19} />
               </button>
-            </section>
+            ) : (
+              <button
+                type="button"
+                className="h2-sidebar-collapse"
+                onClick={() => setSidebarCollapsed((value) => !value)}
+                aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+              >
+                {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+              </button>
+            )}
+          </div>
 
-            {/* Calculadora da Temporada */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Calculator className="h-4 w-4 text-emerald-400" />
-                  Calculadora da Temporada
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-slate-400">USD/BRL:</span>
+          <div className="h2-sidebar-section-label">WORKSPACE</div>
+          <nav className="h2-sidebar-nav">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const content = (
+                <>
+                  <span className="h2-sidebar-nav-main">
+                    <Icon size={18} strokeWidth={1.9} />
+                    <span className="h2-sidebar-nav-label">{item.label}</span>
+                  </span>
+                  {item.badge && <span className="h2-sidebar-badge">{item.badge}</span>}
+                  {item.disabled && <span className="h2-sidebar-soon">Em breve</span>}
+                </>
+              );
+
+              if (item.disabled) {
+                return (
+                  <div
+                    key={item.label}
+                    className="h2-sidebar-nav-item is-disabled"
+                    aria-disabled="true"
+                    title={collapsed ? `${item.label} — em breve` : undefined}
+                  >
+                    {content}
+                  </div>
+                );
+              }
+
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className={`h2-sidebar-nav-item ${item.active ? 'is-active' : ''}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  title={collapsed ? item.label : undefined}
+                >
+                  {content}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="h2-sidebar-bottom">
+          <div className="h2-ai-status">
+            <span className="h2-ai-status-dot" />
+            <span className="h2-ai-status-label">GEMINI AI ENGINE</span>
+          </div>
+          <p className="h2-sidebar-ai-copy">
+            Currículo e Cover Letter personalizados para esta oportunidade.
+          </p>
+          <div className="h2-sidebar-version">H2 JOBS HUB <span>·</span> WORKSPACE</div>
+        </div>
+      </aside>
+    );
+  }
+
+  const accountInitials = getInitials(userEmail);
+
+  return (
+    <div className={`h2-app-shell ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
+      {renderSidebar(false)}
+
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="h2-mobile-backdrop"
+          aria-label="Fechar menu de navegação"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      {renderSidebar(true)}
+
+      <div className="h2-workspace">
+        <header className="h2-topbar">
+          <div className="h2-topbar-left">
+            <button
+              type="button"
+              className="h2-mobile-menu-button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de navegação"
+            >
+              <Menu size={21} />
+            </button>
+            <div className="h2-topbar-heading">
+              <span className="h2-topbar-kicker">JOB INTELLIGENCE / OPPORTUNITY DETAIL</span>
+              <h1>Detalhes da oportunidade</h1>
+              <p>SeasonalJobs / U.S. Department of Labor · {job.case_number}</p>
+            </div>
+          </div>
+
+          <div className="h2-topbar-actions">
+            <Link href="/" className="h2-detail-back-link">
+              <ArrowLeft size={15} />
+              <span>Voltar às oportunidades</span>
+            </Link>
+            <div className="h2-account-identity" title={userEmail || 'Área do candidato'}>
+              <span className="h2-account-avatar">{accountInitials}</span>
+              <span className="h2-account-copy">
+                <strong>{userEmail || 'Área do candidato'}</strong>
+                <small>Candidate workspace</small>
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <main className="h2-detail-main">
+          <section className="h2-detail-hero" aria-labelledby="job-title">
+            <div className="h2-detail-hero-topline">
+              <div className="h2-detail-identifiers">
+                <span className={`h2-visa-badge ${job.visa_type === 'H-2A' ? 'visa-a' : 'visa-b'}`}>
+                  {job.visa_type}
+                </span>
+                <span className="h2-case-number">{job.case_number}</span>
+                {job.employer_h2_history_count > 1 && (
+                  <span className="h2-recurring-badge">
+                    <Award size={12} />
+                    Empregador recorrente · {job.employer_h2_history_count} registros
+                  </span>
+                )}
+              </div>
+              {application?.match_score !== null && application?.match_score !== undefined && (
+                <span className="h2-detail-match-badge">
+                  <Sparkles size={13} />
+                  Match registrado: {application.match_score}/100
+                </span>
+              )}
+            </div>
+
+            <div className="h2-detail-title-row">
+              <div>
+                <span className="h2-section-eyebrow"><span /> SEASONAL EMPLOYMENT · UNITED STATES</span>
+                <h2 id="job-title">{job.title}</h2>
+                <p className="h2-detail-employer"><Building2 size={16} /> {job.employer_name}</p>
+              </div>
+              <button
+                type="button"
+                className="h2-button-primary h2-detail-generate-button"
+                disabled={generatingAi}
+                onClick={() => setConfirmAiOpen(true)}
+              >
+                <Sparkles size={15} />
+                {application?.pdf_path ? 'Regerar documentos' : 'Preparar candidatura'}
+              </button>
+            </div>
+
+            <div className="h2-detail-facts-grid">
+              <div className="h2-detail-fact">
+                <span><MapPin size={14} /> LOCALIZAÇÃO</span>
+                <strong>{[job.address, job.city, job.state].filter(Boolean).join(', ') || 'Estados Unidos'}</strong>
+                <a href={`https://www.google.com/maps/search/?api=1&query=${mapsQuery}`} target="_blank" rel="noopener noreferrer">
+                  Ver no mapa <ExternalLink size={11} />
+                </a>
+              </div>
+              <div className="h2-detail-fact">
+                <span><DollarSign size={14} /> REMUNERAÇÃO</span>
+                <strong>{job.hourly_wage ? `${formatMoney(job.hourly_wage)}/hr` : 'A combinar'}</strong>
+                <small>{job.weekly_hours} horas semanais</small>
+              </div>
+              <div className="h2-detail-fact">
+                <span><CalendarDays size={14} /> TEMPORADA</span>
+                <strong>{formatDateBr(job.start_date)} — {formatDateBr(job.end_date)}</strong>
+                <small>Publicada no DOL: {formatDateBr(job.published_at)}</small>
+              </div>
+              <div className="h2-detail-fact">
+                <span><Home size={14} /> MORADIA</span>
+                <strong>{job.housing_info ?? 'Consultar anúncio'}</strong>
+                <small>Confirme as condições com o empregador</small>
+              </div>
+            </div>
+
+            {job.red_flags.length > 0 && (
+              <div className="h2-detail-redflags">
+                <div><AlertTriangle size={15} /> Pontos de atenção identificados no anúncio</div>
+                <ul>
+                  {job.red_flags.map((flag) => <li key={flag}>{flag}</li>)}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          <div className="h2-detail-content-grid">
+            <div className="h2-detail-main-column">
+              <section className="h2-detail-panel" id="career-documents">
+                <div className="h2-detail-panel-heading">
+                  <div>
+                    <span className="h2-panel-eyebrow">CAREER DOCUMENTS · GEMINI AI</span>
+                    <h2><FileText size={17} /> Currículo americano e Cover Letter</h2>
+                    <p>Documentos personalizados para esta oportunidade, baseados nos dados do seu perfil.</p>
+                  </div>
+                  {application?.pdf_path && <span className="h2-detail-document-ready"><CheckCircle2 size={13} /> Documentos preparados</span>}
+                </div>
+
+                {!application?.cover_letter ? (
+                  <div className="h2-detail-document-empty">
+                    <div className="h2-detail-empty-icon"><FileCheck2 size={22} /></div>
+                    <strong>Prepare seus documentos para esta vaga</strong>
+                    <p>O Gemini utilizará seu perfil profissional para adaptar o currículo ATS e redigir uma Cover Letter em inglês.</p>
+                    <button type="button" className="h2-button-primary" onClick={() => setConfirmAiOpen(true)}>
+                      <Sparkles size={14} /> Gerar CV e Cover Letter
+                    </button>
+                  </div>
+                ) : (
+                  <div className="h2-detail-documents">
+                    <div className="h2-detail-document-toolbar">
+                      <span><CheckCircle2 size={14} /> Versão vinculada a esta candidatura</span>
+                      <div>
+                        {pdfUrl && (
+                          <>
+                            <button type="button" className="h2-button-secondary" onClick={() => setShowPdfPreview((value) => !value)}>
+                              <FileText size={13} /> {showPdfPreview ? 'Ocultar PDF' : 'Visualizar PDF'}
+                            </button>
+                            <a className="h2-button-primary" href={pdfUrl} target="_blank" rel="noopener noreferrer" download={`CV-${job.case_number}.pdf`}>
+                              <Download size={13} /> Baixar CV
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {showPdfPreview && pdfUrl && (
+                      <div className="h2-detail-pdf-preview">
+                        <iframe src={pdfUrl} title="Pré-visualização do currículo americano" />
+                      </div>
+                    )}
+
+                    {application.email_subject && (
+                      <div className="h2-detail-letter-block">
+                        <div className="h2-detail-letter-heading">
+                          <span>EMAIL SUBJECT · ENGLISH</span>
+                          <button type="button" onClick={() => handleCopyText(application.email_subject ?? '', 'Assunto')}><Copy size={12} /> Copiar</button>
+                        </div>
+                        <p>{application.email_subject}</p>
+                      </div>
+                    )}
+                    <div className="h2-detail-letter-block">
+                      <div className="h2-detail-letter-heading">
+                        <span>COVER LETTER · ENGLISH</span>
+                        <button type="button" onClick={() => handleCopyText(application.cover_letter ?? '', 'Cover Letter')}><Copy size={12} /> Copiar texto</button>
+                      </div>
+                      <p className="whitespace-pre-line">{application.cover_letter}</p>
+                    </div>
+                    <button type="button" className="h2-detail-regenerate-link" onClick={() => setConfirmAiOpen(true)}>
+                      <Sparkles size={13} /> Regerar documentos para esta oportunidade
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              <section className="h2-detail-panel">
+                <div className="h2-detail-panel-heading">
+                  <div>
+                    <span className="h2-panel-eyebrow">OFFICIAL JOB DESCRIPTION</span>
+                    <h2><FileText size={17} /> Descrição da oportunidade</h2>
+                    <p>Informações fornecidas no registro do SeasonalJobs / DOL.</p>
+                  </div>
+                  <span className="h2-detail-panel-icon"><FileText size={17} /></span>
+                </div>
+                <div className="h2-detail-description">
+                  {job.description ? (
+                    <p className="whitespace-pre-line">{job.description}</p>
+                  ) : (
+                    <div className="h2-detail-information-empty">O feed não forneceu uma descrição detalhada para esta oportunidade. Consulte o anúncio original do empregador.</div>
+                  )}
+                </div>
+                {job.requirements && (
+                  <div className="h2-detail-requirements">
+                    <h3><ShieldCheck size={15} /> Requisitos especiais</h3>
+                    <p className="whitespace-pre-line">{job.requirements}</p>
+                  </div>
+                )}
+                {job.apply_url && (
+                  <div className="h2-detail-source-link">
+                    <span>Consulte também o anúncio original publicado pelo DOL.</span>
+                    <a href={job.apply_url} target="_blank" rel="noopener noreferrer">Abrir anúncio oficial <ArrowUpRight size={13} /></a>
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <aside className="h2-detail-side-column">
+              <section className="h2-detail-panel" id="application-center">
+                <div className="h2-detail-panel-heading compact">
+                  <div>
+                    <span className="h2-panel-eyebrow">APPLICATION CENTER</span>
+                    <h2><BriefcaseBusiness size={16} /> Controle da candidatura</h2>
+                  </div>
+                </div>
+                <div className="h2-detail-current-status">
+                  <span>STATUS ATUAL</span>
+                  <strong className={STATUS_OPTIONS.find((option) => option.value === status)?.className ?? 'h2-status-queued'}>
+                    {STATUS_OPTIONS.find((option) => option.value === status)?.label ?? 'Na fila'}
+                  </strong>
+                </div>
+                <div className="h2-detail-status-options">
+                  {STATUS_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      disabled={savingPipeline}
+                      onClick={() => handleSavePipeline(option.value)}
+                      className={status === option.value ? 'is-selected' : ''}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+
+                {status === 'interview' && (
+                  <label className="h2-detail-field">
+                    <span>DATA E HORA DA ENTREVISTA</span>
+                    <input
+                      id="interview-date"
+                      type="datetime-local"
+                      value={interviewDate}
+                      onChange={(event) => setInterviewDate(event.target.value)}
+                    />
+                  </label>
+                )}
+
+                <label className="h2-detail-field">
+                  <span>ANOTAÇÕES DO PROCESSO</span>
+                  <textarea
+                    id="job-notes"
+                    rows={4}
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    placeholder="Registre contatos, respostas do recrutador, próximos passos..."
+                  />
+                </label>
+                <button type="button" disabled={savingPipeline} onClick={() => handleSavePipeline()} className="h2-button-primary h2-detail-save-button">
+                  <Save size={14} /> {savingPipeline ? 'Salvando...' : 'Salvar acompanhamento'}
+                </button>
+                {application?.applied_at && (
+                  <p className="h2-detail-applied-date">Candidatura marcada como enviada em {formatDateBr(application.applied_at.slice(0, 10))}.</p>
+                )}
+              </section>
+
+              <section className="h2-detail-panel">
+                <div className="h2-detail-panel-heading compact">
+                  <div>
+                    <span className="h2-panel-eyebrow">SEASON ESTIMATOR</span>
+                    <h2><Calculator size={16} /> Estimativa financeira</h2>
+                  </div>
+                </div>
+                <label className="h2-detail-field h2-detail-exchange-field">
+                  <span>CONVERSÃO USD / BRL (EDITÁVEL)</span>
                   <input
                     type="text"
                     inputMode="decimal"
                     value={usdToBrl}
-                    onChange={(e) => setUsdToBrl(e.target.value)}
-                    className="w-14 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-center text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
+                    onChange={(event) => setUsdToBrl(event.target.value)}
                   />
-                </div>
-              </div>
+                </label>
+                {!job.hourly_wage ? (
+                  <div className="h2-detail-information-empty">Remuneração por hora não informada no registro do DOL.</div>
+                ) : (
+                  <div className="h2-detail-estimate-list">
+                    <div><span>Horas por semana</span><strong>{job.weekly_hours}h</strong></div>
+                    <div><span>Estimativa semanal</span><strong>{formatMoney(seasonEstimate.weeklyUsd)}</strong></div>
+                    <div><span>Média mensal bruta</span><strong>{formatMoney(seasonEstimate.monthlyUsd)}</strong></div>
+                    <div><span>Duração estimada</span><strong>{seasonEstimate.weeks > 0 ? `${seasonEstimate.weeks} semanas` : 'Não disponível'}</strong></div>
+                    <div className="h2-detail-estimate-total">
+                      <span>Estimativa bruta da temporada</span>
+                      <strong>{seasonEstimate.totalUsd > 0 ? formatMoney(seasonEstimate.totalUsd) : 'Não disponível'}</strong>
+                      {seasonEstimate.totalUsd > 0 && <small>≈ R$ {seasonEstimate.totalBrl.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}</small>}
+                    </div>
+                  </div>
+                )}
+                <p className="h2-detail-calculator-note">Estimativa bruta, sem descontos, impostos, despesas pessoais ou garantia de horas efetivamente trabalhadas.</p>
+              </section>
 
-              {!job.hourly_wage ? (
-                <p className="text-xs text-slate-400">
-                  Salário/hora não informado nesta vaga para cálculo automático.
-                </p>
-              ) : (
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex justify-between text-slate-300">
-                    <span>Duração estimada:</span>
-                    <span className="font-semibold text-white">
-                      {seasonEstimate.weeks > 0
-                        ? `${seasonEstimate.weeks} semanas`
-                        : 'Datas incompletas'}
-                    </span>
+              <section className="h2-detail-panel">
+                <div className="h2-detail-panel-heading compact">
+                  <div>
+                    <span className="h2-panel-eyebrow">EMPLOYER CONTACT</span>
+                    <h2><MessageSquare size={16} /> Contato do empregador</h2>
                   </div>
-                  <div className="flex justify-between text-slate-300">
-                    <span>Média mensal bruta:</span>
-                    <span className="font-semibold text-emerald-300">
-                      ${seasonEstimate.monthlyUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                    </span>
-                  </div>
-                  {seasonEstimate.totalUsd > 0 && (
-                    <div className="mt-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3">
-                      <p className="text-[11px] text-emerald-200/80">
-                        Estimativa Bruta da Temporada
-                      </p>
-                      <p className="mt-0.5 text-lg font-bold text-emerald-300">
-                        ${seasonEstimate.totalUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })} USD
-                      </p>
-                      <p className="text-xs text-slate-300">
-                        ≈ R$ {seasonEstimate.totalBrl.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
-                      </p>
+                </div>
+                <div className="h2-detail-contact-list">
+                  {job.contact_email && (
+                    <div className="h2-detail-contact-item">
+                      <span className="h2-detail-contact-icon"><Mail size={14} /></span>
+                      <span className="h2-detail-contact-copy"><small>E-MAIL</small><strong>{job.contact_email}</strong></span>
+                      <button type="button" aria-label="Copiar e-mail" onClick={() => handleCopyText(job.contact_email ?? '', 'E-mail')}><Copy size={13} /></button>
                     </div>
                   )}
+                  {job.contact_phone && (
+                    <div className="h2-detail-contact-item">
+                      <span className="h2-detail-contact-icon"><Phone size={14} /></span>
+                      <span className="h2-detail-contact-copy"><small>TELEFONE</small><strong>{job.contact_phone}</strong></span>
+                      <button type="button" aria-label="Copiar telefone" onClick={() => handleCopyText(job.contact_phone ?? '', 'Telefone')}><Copy size={13} /></button>
+                    </div>
+                  )}
+                  {!job.contact_email && !job.contact_phone && (
+                    <div className="h2-detail-information-empty">O feed não disponibilizou contatos diretos para esta vaga.</div>
+                  )}
+                  {job.apply_url && (
+                    <a className="h2-detail-employer-link" href={job.apply_url} target="_blank" rel="noopener noreferrer">
+                      Abrir no SeasonalJobs / DOL <ExternalLink size={13} />
+                    </a>
+                  )}
                 </div>
-              )}
-            </section>
+              </section>
 
-            {/* Contatos do Empregador */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-              <h2 className="mb-3 text-sm font-semibold text-white">
-                Contato &amp; Aplicação Direta
-              </h2>
-              <div className="space-y-2.5 text-xs">
-                {job.contact_email && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 p-2.5">
-                    <span className="flex items-center gap-2 truncate text-slate-200">
-                      <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span className="truncate">{job.contact_email}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyText(job.contact_email ?? '', 'E-mail')
-                      }
-                      className="cursor-pointer shrink-0 text-emerald-400 hover:underline"
-                    >
-                      Copiar
-                    </button>
-                  </div>
-                )}
-
-                {job.contact_phone && (
-                  <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-slate-200">
-                    <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span>{job.contact_phone}</span>
-                  </div>
-                )}
-
-                {job.apply_url && (
-                  <a
-                    href={job.apply_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="cursor-pointer flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 py-2.5 font-semibold text-slate-200 transition hover:bg-slate-800"
-                  >
-                    Abrir no SeasonalJobs / Portal
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
+              <div className="h2-detail-disclaimer">
+                <ShieldCheck size={16} />
+                <p>O registro de uma oportunidade no DOL ou o histórico de certificações do empregador não garantem contratação, petição aprovada nem emissão de visto.</p>
               </div>
-            </section>
+            </aside>
           </div>
-        </div>
-      </main>
 
-      {/* Modal de Confirmação com Backdrop Blur */}
+          <footer className="h2-detail-footer">
+            <Link href="/"><ArrowLeft size={13} /> Voltar à base de oportunidades</Link>
+            <span>H2 JOBS HUB <b>·</b> JOB INTELLIGENCE</span>
+          </footer>
+        </main>
+      </div>
+
       <ConfirmModal
         open={confirmAiOpen}
         title="Gerar Currículo Americano com IA?"

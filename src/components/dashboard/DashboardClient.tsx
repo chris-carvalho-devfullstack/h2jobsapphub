@@ -1,26 +1,37 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
   Award,
-  Briefcase,
-  Calendar,
+  BriefcaseBusiness,
+  CalendarDays,
+  Check,
   CheckCircle2,
   DollarSign,
   FileCheck2,
+  FileText,
   Home,
-  MapPin,
+  Menu,
   MessageSquare,
   Search,
   Send,
+  ShieldCheck,
+  Settings,
   Sparkles,
-  User,
+  UserRound,
   Video,
+  X,
+  MapPin,
+  RefreshCw,
+  ArrowUpRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import type { LucideIcon } from 'lucide-react';
 import type {
   ApplicationStatus,
   H2Job,
@@ -37,21 +48,55 @@ interface DashboardClientProps {
 type VisaFilter = 'ALL' | VisaType;
 type StatusFilter = 'ALL' | 'new' | ApplicationStatus;
 
-const STATUS_LABELS: Record<ApplicationStatus, { label: string; color: string }> = {
-  queued: { label: 'Na Fila', color: 'bg-slate-800 text-slate-300 border-slate-700' },
-  ready: { label: 'Pronta p/ Aplicar', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-  applied: { label: 'Aplicada', color: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-  responded: { label: 'Com Retorno', color: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  interview: { label: 'Entrevista', color: 'bg-violet-500/15 text-violet-300 border-violet-500/30' },
-  ignored: { label: 'Ignorada', color: 'bg-slate-900 text-slate-500 border-slate-800' },
-  rejected: { label: 'Recusada', color: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
+type NavItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  badge?: string;
+  disabled?: boolean;
+};
+
+const STATUS_LABELS: Record<
+  ApplicationStatus,
+  { label: string; className: string }
+> = {
+  queued: { label: 'Na fila', className: 'h2-status-queued' },
+  ready: { label: 'Pronta para aplicar', className: 'h2-status-ready' },
+  applied: { label: 'Aplicada', className: 'h2-status-applied' },
+  responded: { label: 'Com retorno', className: 'h2-status-responded' },
+  interview: { label: 'Entrevista', className: 'h2-status-interview' },
+  ignored: { label: 'Ignorada', className: 'h2-status-ignored' },
+  rejected: { label: 'Recusada', className: 'h2-status-rejected' },
 };
 
 function formatDateBr(iso: string | null): string {
-  if (!iso) return 'A definir';
+  if (!iso) return 'Não informada';
   const [year, month, day] = iso.split('-');
   if (!year || !month || !day) return iso;
   return `${day}/${month}/${year}`;
+}
+
+function formatWage(wage: number | null): string {
+  if (wage === null || !Number.isFinite(wage)) return 'A combinar';
+  return `$${wage.toFixed(2)}/hr`;
+}
+
+function getLocation(job: H2Job): string {
+  return [job.city, job.state].filter(Boolean).join(', ') || 'Localização não informada';
+}
+
+function getInitials(email: string): string {
+  const name = email.split('@')[0] ?? '';
+  const parts = name.split(/[._-]/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase() || 'H2';
+}
+
+function getDateRange(job: H2Job): string {
+  if (!job.start_date && !job.end_date) return 'Temporada não informada';
+  return `${formatDateBr(job.start_date)} — ${formatDateBr(job.end_date)}`;
 }
 
 export function DashboardClient({
@@ -59,19 +104,24 @@ export function DashboardClient({
   initialApplications,
   userEmail,
 }: DashboardClientProps) {
-  const [appsByJobId, setAppsByJobId] = useState<Record<string, UserApplication>>(() => {
-    const map: Record<string, UserApplication> = {};
-    for (const app of initialApplications) {
-      map[app.job_id] = app;
+  const [appsByJobId, setAppsByJobId] = useState<Record<string, UserApplication>>(
+    () => {
+      const map: Record<string, UserApplication> = {};
+      for (const app of initialApplications) {
+        map[app.job_id] = app;
+      }
+      return map;
     }
-    return map;
-  });
+  );
 
   const [visaFilter, setVisaFilter] = useState<VisaFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
+  const [selectedJob, setSelectedJob] = useState<H2Job | null>(initialJobs[0] ?? null);
   const [selectedJobForAi, setSelectedJobForAi] = useState<H2Job | null>(null);
   const [generatingJobId, setGeneratingJobId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const kpis = useMemo(() => {
     let novas = 0;
@@ -98,6 +148,31 @@ export function DashboardClient({
     return { novas, prontas, aplicadas, retorno, entrevistas };
   }, [initialJobs, appsByJobId]);
 
+  const applicationSummary = useMemo(() => {
+    const applications = Object.values(appsByJobId);
+    const total = applications.length;
+    const prepared = applications.filter((app) => app.status === 'ready').length;
+    const sent = applications.filter((app) => app.status === 'applied').length;
+    const interviews = applications.filter((app) => app.status === 'interview').length;
+    const inProgress = applications.filter(
+      (app) => app.status === 'queued' || app.status === 'responded'
+    ).length;
+    return { total, prepared, sent, interviews, inProgress };
+  }, [appsByJobId]);
+
+  const visaCounts = useMemo(
+    () => ({
+      h2a: initialJobs.filter((job) => job.visa_type === 'H-2A').length,
+      h2b: initialJobs.filter((job) => job.visa_type === 'H-2B').length,
+    }),
+    [initialJobs]
+  );
+
+  const employerCount = useMemo(
+    () => new Set(initialJobs.map((job) => job.employer_name.trim().toLowerCase()).filter(Boolean)).size,
+    [initialJobs]
+  );
+
   const filteredJobs = useMemo(() => {
     const term = search.trim().toLowerCase();
 
@@ -109,8 +184,8 @@ export function DashboardClient({
         if (app && app.status !== 'queued') return false;
       } else if (statusFilter !== 'ALL') {
         if (!app || app.status !== statusFilter) return false;
-      } else {
-        if (app?.status === 'ignored') return false;
+      } else if (app?.status === 'ignored') {
+        return false;
       }
 
       if (term) {
@@ -132,10 +207,12 @@ export function DashboardClient({
 
   async function handleConfirmGenerateCv() {
     if (!selectedJobForAi) return;
-    const job = selectedJobForAi;
 
+    const job = selectedJobForAi;
     setGeneratingJobId(job.id);
-    const toastId = toast.loading(`Gerando CV americano e Cover Letter para ${job.employer_name}...`);
+    const toastId = toast.loading(
+      `Gerando CV americano e Cover Letter para ${job.employer_name}...`
+    );
 
     try {
       const response = await fetch('/api/applications/generate', {
@@ -159,7 +236,9 @@ export function DashboardClient({
         [job.id]: data.application as UserApplication,
       }));
 
-      toast.success('CV PDF e Cover Letter prontos para revisão!', { id: toastId });
+      toast.success('CV PDF e Cover Letter prontos para revisão!', {
+        id: toastId,
+      });
       setSelectedJobForAi(null);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro inesperado.';
@@ -169,318 +248,488 @@ export function DashboardClient({
     }
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 pb-24 text-slate-100 md:pb-12">
-      {/* Topbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Briefcase className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-white">H2 Jobs Hub</h1>
-              <p className="text-xs text-slate-400">{userEmail}</p>
-            </div>
-          </div>
+  function selectJob(job: H2Job) {
+    setSelectedJob(job);
+    if (typeof window !== 'undefined' && window.innerWidth < 1100) {
+      document.getElementById('h2-selected-opportunity')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+  }
 
-          <nav className="hidden items-center gap-2 md:flex">
+  const navItems: NavItem[] = [
+    { label: 'H2 Jobs Hub', href: '#overview', icon: Home },
+    {
+      label: 'Job Intelligence',
+      href: '#job-intelligence',
+      icon: Search,
+      badge: initialJobs.length.toLocaleString('pt-BR'),
+    },
+    { label: 'Candidate Center', href: '/perfil', icon: UserRound },
+    { label: 'Career Documents', href: '#career-documents', icon: FileText, disabled: true },
+    { label: 'Visa Intelligence', href: '#visa-intelligence', icon: ShieldCheck, disabled: true },
+    {
+      label: 'Application Center',
+      href: '#application-center',
+      icon: BriefcaseBusiness,
+      badge: applicationSummary.total > 0 ? String(applicationSummary.total) : undefined,
+    },
+    { label: 'Configurações', href: '/configuracoes', icon: Settings },
+  ];
+
+  function renderSidebar(isMobile = false) {
+    const collapsed = !isMobile && sidebarCollapsed;
+
+    return (
+      <aside
+        className={`h2-sidebar ${collapsed ? 'is-collapsed' : ''} ${
+          isMobile ? 'is-mobile-drawer' : 'is-desktop-sidebar'
+        } ${isMobile && mobileMenuOpen ? 'is-mobile-open' : ''}`}
+        aria-label="Navegação principal"
+      >
+        <div className="h2-sidebar-top">
+          <div className="h2-sidebar-brand-row">
             <Link
               href="/"
-              className="cursor-pointer rounded-xl bg-slate-800 px-3.5 py-2 text-sm font-medium text-white"
+              className="h2-sidebar-brand"
+              aria-label="H2 Jobs Hub - início"
+              onClick={() => setMobileMenuOpen(false)}
             >
-              Dashboard
+              <span className="h2-sidebar-brand-mark">
+                <BriefcaseBusiness size={19} strokeWidth={2.1} />
+              </span>
+              <span className="h2-sidebar-brand-copy">
+                <strong>H2 Jobs Hub</strong>
+                <small>DOL H-2A &amp; H-2B</small>
+              </span>
             </Link>
-            <Link
-              href="/perfil"
-              className="cursor-pointer rounded-xl px-3.5 py-2 text-sm font-medium text-slate-300 transition hover:bg-slate-900 hover:text-white"
-            >
-              Meu Perfil (CV EUA)
-            </Link>
-          </nav>
-        </div>
-      </header>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6">
-        {/* KPIs */}
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'new' ? 'ALL' : 'new')}
-            className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
-              statusFilter === 'new'
-                ? 'border-slate-500 bg-slate-800/90'
-                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-            }`}
-          >
-            <div className="mb-2 flex items-center justify-between text-slate-400">
-              <span className="text-xs font-medium">Vagas Novas</span>
-              <Sparkles className="h-4 w-4 text-slate-300" />
-            </div>
-            <p className="text-2xl font-bold text-white">{kpis.novas}</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'ready' ? 'ALL' : 'ready')}
-            className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
-              statusFilter === 'ready'
-                ? 'border-emerald-500/60 bg-emerald-500/10'
-                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-            }`}
-          >
-            <div className="mb-2 flex items-center justify-between text-emerald-400">
-              <span className="text-xs font-medium">Prontas p/ Aplicar</span>
-              <FileCheck2 className="h-4 w-4" />
-            </div>
-            <p className="text-2xl font-bold text-white">{kpis.prontas}</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'applied' ? 'ALL' : 'applied')}
-            className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
-              statusFilter === 'applied'
-                ? 'border-sky-500/60 bg-sky-500/10'
-                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-            }`}
-          >
-            <div className="mb-2 flex items-center justify-between text-sky-400">
-              <span className="text-xs font-medium">Aplicadas</span>
-              <Send className="h-4 w-4" />
-            </div>
-            <p className="text-2xl font-bold text-white">{kpis.aplicadas}</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'responded' ? 'ALL' : 'responded')}
-            className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
-              statusFilter === 'responded'
-                ? 'border-amber-500/60 bg-amber-500/10'
-                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-            }`}
-          >
-            <div className="mb-2 flex items-center justify-between text-amber-400">
-              <span className="text-xs font-medium">Com Retorno</span>
-              <MessageSquare className="h-4 w-4" />
-            </div>
-            <p className="text-2xl font-bold text-white">{kpis.retorno}</p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter(statusFilter === 'interview' ? 'ALL' : 'interview')}
-            className={`col-span-2 cursor-pointer rounded-2xl border p-4 text-left transition sm:col-span-1 ${
-              statusFilter === 'interview'
-                ? 'border-violet-500/60 bg-violet-500/10'
-                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-            }`}
-          >
-            <div className="mb-2 flex items-center justify-between text-violet-400">
-              <span className="text-xs font-medium">Entrevistas</span>
-              <Video className="h-4 w-4" />
-            </div>
-            <p className="text-2xl font-bold text-white">{kpis.entrevistas}</p>
-          </button>
-        </section>
-
-        {/* Barra de Filtros */}
-        <section className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por cargo, fazenda/hotel, estado ou case number..."
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            {(['ALL', 'H-2A', 'H-2B'] as const).map((visa) => (
+            {isMobile ? (
               <button
-                key={visa}
                 type="button"
-                onClick={() => setVisaFilter(visa)}
-                className={`cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                  visaFilter === visa
-                    ? 'bg-emerald-600 text-white'
-                    : 'border border-slate-800 bg-slate-950 text-slate-300 hover:bg-slate-800'
-                }`}
+                className="h2-sidebar-close"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
               >
-                {visa === 'ALL' ? 'Todos H-2' : visa}
+                <X size={19} />
               </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Lista de Vagas */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-300">
-              {filteredJobs.length} vagas encontradas
-            </h2>
-            {statusFilter !== 'ALL' && (
+            ) : (
               <button
                 type="button"
-                onClick={() => setStatusFilter('ALL')}
-                className="cursor-pointer text-xs font-medium text-emerald-400 hover:underline"
+                className="h2-sidebar-collapse"
+                onClick={() => setSidebarCollapsed((value) => !value)}
+                aria-label={collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+                title={collapsed ? 'Expandir menu' : 'Recolher menu'}
               >
-                Limpar filtro de status
+                {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
               </button>
             )}
           </div>
 
-          {filteredJobs.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center">
-              <p className="text-sm text-slate-400">
-                Nenhuma vaga H-2 corresponde aos filtros selecionados.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {filteredJobs.map((job) => {
-                const app = appsByJobId[job.id];
-                const statusBadge = app ? STATUS_LABELS[app.status] : null;
-                const isGenerating = generatingJobId === job.id;
+          <div className="h2-sidebar-section-label">WORKSPACE</div>
+          <nav className="h2-sidebar-nav">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const content = (
+                <>
+                  <span className="h2-sidebar-nav-main">
+                    <Icon size={18} strokeWidth={1.9} />
+                    <span className="h2-sidebar-nav-label">{item.label}</span>
+                  </span>
+                  {item.badge && <span className="h2-sidebar-badge">{item.badge}</span>}
+                  {item.disabled && <span className="h2-sidebar-soon">Em breve</span>}
+                </>
+              );
 
+              if (item.disabled) {
                 return (
-                  <article
-                    key={job.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4 transition hover:border-slate-700"
+                  <div
+                    key={item.label}
+                    className="h2-sidebar-nav-item is-disabled"
+                    aria-disabled="true"
+                    title={collapsed ? `${item.label} — em breve` : undefined}
                   >
-                    <div>
-                      <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                        <span
-                          className={`rounded-lg px-2 py-0.5 text-xs font-bold ${
-                            job.visa_type === 'H-2A'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-sky-500/15 text-sky-300'
-                          }`}
-                        >
-                          {job.visa_type}
-                        </span>
+                    {content}
+                  </div>
+                );
+              }
 
-                        <span className="font-mono text-xs text-slate-400">
-                          {job.case_number}
-                        </span>
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className={`h2-sidebar-nav-item ${item.label === 'H2 Jobs Hub' ? 'is-active' : ''}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  title={collapsed ? item.label : undefined}
+                >
+                  {content}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
-                        {job.employer_h2_history_count > 1 && (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300">
-                            <Award className="h-3 w-3" />
-                            Recorrente ({job.employer_h2_history_count})
-                          </span>
-                        )}
+        <div className="h2-sidebar-bottom">
+          <div className="h2-ai-status">
+            <span className="h2-ai-status-dot" />
+            <span className="h2-ai-status-label">GEMINI AI ENGINE</span>
+          </div>
+          <p className="h2-sidebar-ai-copy">
+            Geração de currículos e Cover Letters ativa. Os módulos de triagem e validação serão habilitados nas próximas etapas.
+          </p>
+          <div className="h2-sidebar-version">H2 JOBS HUB <span>·</span> WORKSPACE</div>
+        </div>
+      </aside>
+    );
+  }
 
-                        {statusBadge && (
-                          <span
-                            className={`ml-auto rounded-lg border px-2 py-0.5 text-xs font-medium ${statusBadge.color}`}
-                          >
-                            {statusBadge.label}
-                          </span>
-                        )}
-                      </div>
+  return (
+    <div className={`h2-app-shell ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''}`}>
+      {renderSidebar(false)}
 
-                      <Link
-                        href={`/vagas/${job.id}`}
-                        className="block text-base font-semibold text-white transition hover:text-emerald-400"
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="h2-mobile-backdrop"
+          aria-label="Fechar menu de navegação"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      {renderSidebar(true)}
+
+      <div className="h2-workspace">
+        <header className="h2-topbar">
+          <div className="h2-topbar-left">
+            <button
+              type="button"
+              className="h2-mobile-menu-button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de navegação"
+            >
+              <Menu size={21} />
+            </button>
+            <div className="h2-topbar-heading">
+              <span className="h2-topbar-kicker">SEASONAL WORKFORCE INTELLIGENCE</span>
+              <h1>Painel Central de Oportunidades H-2</h1>
+              <p>Oportunidades oficiais H-2A e H-2B · Fonte: SeasonalJobs / U.S. Department of Labor</p>
+            </div>
+          </div>
+
+          <div className="h2-topbar-actions">
+            <button
+              type="button"
+              className="h2-sync-button"
+              disabled
+              title="A busca manual será conectada ao serviço de sincronização na próxima etapa."
+            >
+              <RefreshCw size={15} />
+              <span>Buscar vagas atuais</span>
+              <span className="h2-button-soon">Em breve</span>
+            </button>
+            <div className="h2-account-identity" title={userEmail}>
+              <span className="h2-account-avatar">{getInitials(userEmail)}</span>
+              <span className="h2-account-copy">
+                <strong>{userEmail}</strong>
+                <small>Área do candidato</small>
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <main className="h2-dashboard-main" id="overview">
+          <section className="h2-profile-ready-banner" aria-label="Status do perfil do candidato">
+          <div className="h2-profile-ready-icon"><ShieldCheck size={20} /></div>
+          <div className="h2-profile-ready-copy">
+            <div className="h2-profile-ready-title-row">
+              <h2>Candidate Center · Seu perfil profissional</h2>
+              <span><CheckCircle2 size={12} /> Dados do candidato</span>
+            </div>
+            <p>Revise suas experiências, competências, idiomas e preferências de trabalho. Essas informações são a base para preparar candidaturas e documentos consistentes.</p>
+          </div>
+          <Link href="/perfil" className="h2-profile-review-link">Revisar perfil <ArrowUpRight size={14} /></Link>
+        </section>
+
+        <section className="h2-workbench-grid" aria-label="Resumo de oportunidades e candidaturas">
+          <article className="h2-panel h2-source-panel">
+            <div className="h2-panel-heading">
+              <div>
+                <span className="h2-panel-eyebrow">OFFICIAL OPPORTUNITY DATABASE</span>
+                <h2>Base de oportunidades · SeasonalJobs / DOL</h2>
+              </div>
+              <span className="h2-panel-icon"><ShieldCheck size={18} /></span>
+            </div>
+            <div className="h2-pipeline-grid h2-base-metrics">
+              <div><span>Vagas cadastradas</span><strong>{initialJobs.length.toLocaleString('pt-BR')}</strong></div>
+              <div><span>Oportunidades H-2A</span><strong>{visaCounts.h2a.toLocaleString('pt-BR')}</strong></div>
+              <div><span>Oportunidades H-2B</span><strong>{visaCounts.h2b.toLocaleString('pt-BR')}</strong></div>
+              <div><span>Empregadores</span><strong>{employerCount.toLocaleString('pt-BR')}</strong></div>
+            </div>
+            <div className="h2-panel-footnote">
+              <FileText size={14} />
+              <span>Dados armazenados na plataforma a partir dos registros disponíveis do U.S. Department of Labor. Consulte cada anúncio para confirmar as condições da oportunidade.</span>
+            </div>
+          </article>
+
+          <article className="h2-panel h2-pipeline-panel">
+            <div className="h2-panel-heading">
+              <div>
+                <span className="h2-panel-eyebrow">APPLICATION CENTER</span>
+                <h2>Resumo das candidaturas</h2>
+              </div>
+              <span className="h2-panel-icon"><BriefcaseBusiness size={18} /></span>
+            </div>
+            <div className="h2-pipeline-grid">
+              <div><span>Documentos prontos</span><strong>{applicationSummary.prepared}</strong></div>
+              <div><span>Acompanhar</span><strong>{applicationSummary.inProgress}</strong></div>
+              <div><span>Enviadas</span><strong>{applicationSummary.sent}</strong></div>
+              <div><span>Entrevistas</span><strong>{applicationSummary.interviews}</strong></div>
+            </div>
+            <div className="h2-panel-footnote">
+              <FileText size={14} />
+              <span>{applicationSummary.total} processos registrados. Documentos gerados ficam vinculados às respectivas candidaturas.</span>
+            </div>
+          </article>
+        </section>
+
+        <section className="h2-job-intelligence" id="job-intelligence">
+            <div className="h2-section-heading-row">
+              <div>
+                <span className="h2-panel-eyebrow">JOB INTELLIGENCE</span>
+                <h2>Oportunidades disponíveis</h2>
+                <p>Pesquise por função, empregador ou localização e selecione uma vaga para consultar os detalhes.</p>
+              </div>
+              <span className="h2-results-count">{filteredJobs.length} <small>de {initialJobs.length} vagas</small></span>
+            </div>
+
+            <div className="h2-search-toolbar">
+              <label className="h2-search-field">
+                <Search size={18} />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cargo, empregador, cidade, estado ou case number..."
+                  aria-label="Buscar oportunidades"
+                />
+                {search && (
+                  <button type="button" onClick={() => setSearch('')} aria-label="Limpar busca">
+                    <X size={15} />
+                  </button>
+                )}
+              </label>
+              <div className="h2-filter-group" role="group" aria-label="Filtrar por tipo de visto">
+                {(['ALL', 'H-2A', 'H-2B'] as const).map((visa) => (
+                  <button
+                    key={visa}
+                    type="button"
+                    className={`h2-filter-button ${visaFilter === visa ? 'is-active' : ''}`}
+                    onClick={() => setVisaFilter(visa)}
+                  >
+                    {visa === 'ALL' ? 'Todos os vistos' : visa}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="h2-status-filter-row" role="group" aria-label="Filtrar por status da candidatura">
+              <span>Status</span>
+              {[
+                { value: 'ALL' as const, label: 'Todas', count: initialJobs.length },
+                { value: 'new' as const, label: 'Novas', count: kpis.novas },
+                { value: 'ready' as const, label: 'Prontas', count: kpis.prontas },
+                { value: 'applied' as const, label: 'Enviadas', count: kpis.aplicadas },
+                { value: 'responded' as const, label: 'Com retorno', count: kpis.retorno },
+                { value: 'interview' as const, label: 'Entrevistas', count: kpis.entrevistas },
+              ].map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  className={`h2-status-filter ${statusFilter === filter.value ? 'is-active' : ''}`}
+                  onClick={() => setStatusFilter(filter.value)}
+                >
+                  {filter.label} <strong>{filter.count}</strong>
+                </button>
+              ))}
+            </div>
+
+            {statusFilter !== 'ALL' && (
+              <div className="h2-active-filter">
+                <span>Filtro de status: {statusFilter === 'new' ? 'Vagas novas' : STATUS_LABELS[statusFilter].label}</span>
+                <button type="button" onClick={() => setStatusFilter('ALL')}>Limpar filtro <X size={13} /></button>
+              </div>
+            )}
+
+            <div className="h2-jobs-layout">
+              <div className="h2-job-list" aria-label="Lista de oportunidades">
+                {filteredJobs.length === 0 ? (
+                  <div className="h2-empty-state">
+                    <Search size={27} />
+                    <strong>Nenhuma oportunidade encontrada</strong>
+                    <p>Altere os termos da busca ou os filtros selecionados.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch('');
+                        setVisaFilter('ALL');
+                        setStatusFilter('ALL');
+                      }}
+                    >
+                      Limpar filtros
+                    </button>
+                  </div>
+                ) : (
+                  filteredJobs.map((job) => {
+                    const app = appsByJobId[job.id];
+                    const statusBadge = app ? STATUS_LABELS[app.status] : null;
+                    const isSelected = selectedJob?.id === job.id;
+                    const isGenerating = generatingJobId === job.id;
+
+                    return (
+                      <article
+                        key={job.id}
+                        className={`h2-job-card ${isSelected ? 'is-selected' : ''}`}
                       >
-                        {job.title}
-                      </Link>
-                      <p className="mt-0.5 text-sm text-slate-300">{job.employer_name}</p>
+                        <button
+                          type="button"
+                          className="h2-job-card-select"
+                          onClick={() => selectJob(job)}
+                          aria-pressed={isSelected}
+                        >
+                          <div className="h2-job-card-topline">
+                            <span className={`h2-visa-badge ${job.visa_type === 'H-2A' ? 'visa-a' : 'visa-b'}`}>{job.visa_type}</span>
+                            <span className="h2-case-number">{job.case_number}</span>
+                            {job.employer_h2_history_count > 1 && (
+                              <span className="h2-recurring-badge"><Award size={12} /> Recorrente ({job.employer_h2_history_count})</span>
+                            )}
+                            {statusBadge && <span className={`h2-status-badge ${statusBadge.className}`}>{statusBadge.label}</span>}
+                          </div>
+                          <div className="h2-job-title-row">
+                            <div>
+                              <h3>{job.title}</h3>
+                              <p>{job.employer_name}</p>
+                            </div>
+                            {app?.match_score !== null && app?.match_score !== undefined && (
+                              <span className="h2-match-score">{app.match_score}/100</span>
+                            )}
+                          </div>
+                          <div className="h2-job-meta">
+                            <span><MapPin size={14} /> {getLocation(job)}</span>
+                            <span className="h2-job-wage"><DollarSign size={14} /> {formatWage(job.hourly_wage)}</span>
+                            <span><CalendarDays size={14} /> {getDateRange(job)}</span>
+                          </div>
+                          {job.red_flags.length > 0 && (
+                            <div className="h2-job-flags">
+                              {job.red_flags.slice(0, 2).map((flag) => (
+                                <span key={flag}><AlertTriangle size={12} /> {flag}</span>
+                              ))}
+                              {job.red_flags.length > 2 && <small>+{job.red_flags.length - 2} alertas</small>}
+                            </div>
+                          )}
+                        </button>
 
-                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3.5 w-3.5 text-slate-500" />
-                          {[job.city, job.state].filter(Boolean).join(', ') || 'EUA'}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-medium text-emerald-300">
-                          <DollarSign className="h-3.5 w-3.5" />
-                          {job.hourly_wage ? `$${job.hourly_wage.toFixed(2)}/h` : 'A combinar'}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="h-3.5 w-3.5 text-slate-500" />
-                          {formatDateBr(job.start_date)} – {formatDateBr(job.end_date)}
-                        </span>
+                        <footer className="h2-job-card-footer">
+                          <Link href={`/vagas/${job.id}`} className="h2-button-secondary">
+                            Ver detalhes <ArrowUpRight size={14} />
+                          </Link>
+                          <button
+                            type="button"
+                            className="h2-button-primary"
+                            disabled={isGenerating}
+                            onClick={() => setSelectedJobForAi(job)}
+                          >
+                            {app?.pdf_path ? <CheckCircle2 size={15} /> : <Sparkles size={15} />}
+                            {isGenerating ? 'Preparando...' : app?.pdf_path ? 'Regerar documentos' : 'Preparar candidatura'}
+                          </button>
+                        </footer>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+
+              <aside className="h2-analysis-panel" id="h2-selected-opportunity" aria-label="Detalhes da oportunidade selecionada">
+                {selectedJob ? (
+                  <>
+                    <div className="h2-analysis-header">
+                      <div className="h2-analysis-agent-label"><span className="h2-analysis-agent-dot" /> JOB INTELLIGENCE <span>·</span> VAGA SELECIONADA</div>
+                      <span className={`h2-visa-badge ${selectedJob.visa_type === 'H-2A' ? 'visa-a' : 'visa-b'}`}>{selectedJob.visa_type}</span>
+                    </div>
+                    <h3>{selectedJob.title}</h3>
+                    <p className="h2-analysis-employer">{selectedJob.employer_name}</p>
+                    <div className="h2-analysis-case">{selectedJob.case_number}</div>
+
+                    {appsByJobId[selectedJob.id]?.match_score !== null && appsByJobId[selectedJob.id]?.match_score !== undefined ? (
+                      <div className="h2-analysis-score-row">
+                        <span>Compatibilidade registrada</span>
+                        <strong>{appsByJobId[selectedJob.id]?.match_score}/100</strong>
                       </div>
+                    ) : (
+                      <div className="h2-analysis-pending">
+                        <Sparkles size={15} />
+                        <span>Triagem inteligente ainda não executada para esta vaga.</span>
+                      </div>
+                    )}
 
-                      {job.red_flags.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {job.red_flags.map((flag) => (
-                            <span
-                              key={flag}
-                              className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300"
-                            >
-                              <AlertTriangle className="h-3 w-3" />
-                              {flag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                    <div className="h2-analysis-facts">
+                      <div><span>Remuneração</span><strong>{formatWage(selectedJob.hourly_wage)}</strong></div>
+                      <div><span>Jornada semanal</span><strong>{selectedJob.weekly_hours || 40} horas</strong></div>
+                      <div><span>Localização</span><strong>{getLocation(selectedJob)}</strong></div>
+                      <div><span>Período da temporada</span><strong>{getDateRange(selectedJob)}</strong></div>
+                      <div><span>Moradia</span><strong>{selectedJob.housing_info || 'Consultar anúncio oficial'}</strong></div>
+                      <div><span>Histórico do empregador</span><strong>{selectedJob.employer_h2_history_count} registro(s) nesta base</strong></div>
                     </div>
 
-                    <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
-                      <Link
-                        href={`/vagas/${job.id}`}
-                        className="cursor-pointer flex-1 rounded-xl border border-slate-700 px-3 py-2 text-center text-xs font-semibold text-slate-200 transition hover:bg-slate-800"
-                      >
-                        Ver Detalhes
-                      </Link>
+                    {selectedJob.red_flags.length > 0 ? (
+                      <div className="h2-analysis-alert">
+                        <div><AlertTriangle size={15} /> Pontos de atenção identificados</div>
+                        <ul>
+                          {selectedJob.red_flags.map((flag) => <li key={flag}>{flag}</li>)}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="h2-analysis-neutral">
+                        <CheckCircle2 size={15} />
+                        Nenhum alerta automático identificado nos campos analisados. Isso não representa uma validação de elegibilidade.
+                      </div>
+                    )}
 
-                      <button
-                        type="button"
-                        disabled={isGenerating}
-                        onClick={() => setSelectedJobForAi(job)}
-                        className="cursor-pointer inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
-                      >
-                        {app?.pdf_path ? (
-                          <>
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Regerar CV IA
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="h-3.5 w-3.5" />
-                            {isGenerating ? 'Gerando...' : 'Gerar CV IA'}
-                          </>
-                        )}
+                    <div className="h2-analysis-disclaimer">
+                      <ShieldCheck size={16} />
+                      <p>O histórico de registros H-2 do empregador não garante patrocínio futuro, contratação, aprovação de petição ou emissão de visto.</p>
+                    </div>
+
+                    <div className="h2-analysis-actions">
+                      <Link href={`/vagas/${selectedJob.id}`} className="h2-button-secondary">Abrir oportunidade <ArrowUpRight size={14} /></Link>
+                      <button type="button" className="h2-button-primary" onClick={() => setSelectedJobForAi(selectedJob)}>
+                        <Sparkles size={15} /> Preparar documentos
                       </button>
                     </div>
-                  </article>
-                );
-              })}
+                  </>
+                ) : (
+                  <div className="h2-empty-analysis">
+                    <BriefcaseBusiness size={28} />
+                    <strong>Selecione uma oportunidade</strong>
+                    <p>Os detalhes da vaga serão exibidos aqui para facilitar sua avaliação.</p>
+                  </div>
+                )}
+              </aside>
             </div>
-          )}
-        </section>
-      </main>
+          </section>
 
-      {/* Navegação Mobile Inferior */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-slate-800 bg-slate-950/95 py-2.5 backdrop-blur-md md:hidden">
-        <Link
-          href="/"
-          className="flex flex-col items-center gap-1 text-xs font-medium text-emerald-400"
-        >
-          <Home className="h-5 w-5" />
-          Início
-        </Link>
-        <Link
-          href="/perfil"
-          className="flex flex-col items-center gap-1 text-xs font-medium text-slate-400 hover:text-white"
-        >
-          <User className="h-5 w-5" />
-          Perfil EUA
-        </Link>
-      </nav>
+          <footer className="h2-dashboard-footer">
+            <span>H2 JOBS HUB <b>·</b> SEASONAL WORKFORCE INTELLIGENCE</span>
+            <span>Dados de oportunidades: SeasonalJobs / U.S. Department of Labor</span>
+          </footer>
+        </main>
+      </div>
 
-      {/* Modal de Confirmação com Backdrop Blur */}
       <ConfirmModal
         open={selectedJobForAi !== null}
-        title="Gerar Currículo Americano com IA?"
+        title="Preparar candidatura com IA?"
         description={
           selectedJobForAi
-            ? `O Gemini vai adaptar seu perfil para "${selectedJobForAi.title}" em ${selectedJobForAi.employer_name}, gerar o PDF padrão ATS e criar a Cover Letter em inglês.`
+            ? `O Gemini vai adaptar seu currículo para "${selectedJobForAi.title}" em ${selectedJobForAi.employer_name}, gerar o PDF padrão ATS e criar a Cover Letter em inglês. Revise os documentos antes de enviá-los ao empregador.`
             : ''
         }
         confirmLabel="Gerar CV e Cover Letter"

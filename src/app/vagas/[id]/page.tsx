@@ -52,20 +52,28 @@ async function JobDetailContent({ params }: JobPageProps) {
       initialApplication={application}
       initialPdfUrl={initialPdfUrl}
       userId={user.id}
+      userEmail={user.email ?? ''}
     />
   );
 }
 
 function JobDetailSkeleton() {
   return (
-    <div className="min-h-screen bg-slate-950 p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl animate-pulse space-y-6">
-        <div className="h-8 w-36 rounded-xl bg-slate-900" />
-        <div className="h-44 rounded-2xl bg-slate-900" />
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="h-72 rounded-2xl bg-slate-900 lg:col-span-2" />
-          <div className="h-72 rounded-2xl bg-slate-900" />
+    <div className="h2-app-shell min-h-screen">
+      <div className="h2-workspace">
+        <div className="h2-topbar">
+          <div className="h2-topbar-heading">
+            <span className="h2-topbar-kicker">JOB INTELLIGENCE</span>
+            <h1>Carregando oportunidade</h1>
+          </div>
         </div>
+        <main className="h2-detail-main animate-pulse">
+          <div className="h-56 rounded-lg border border-slate-200 bg-white" />
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="h-80 rounded-lg border border-slate-200 bg-white lg:col-span-2" />
+            <div className="h-80 rounded-lg border border-slate-200 bg-white" />
+          </div>
+        </main>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { createSupabaseServer } from '@/lib/supabase/server';
@@ -6,6 +7,7 @@ import type { CandidateProfile } from '@/types/database';
 
 async function ProfileContent() {
   const supabase = await createSupabaseServer();
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -14,11 +16,16 @@ async function ProfileContent() {
     redirect('/login');
   }
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('candidate_profiles')
     .select('*')
     .eq('id', user.id)
     .maybeSingle();
+
+  if (error) {
+    console.error('[Perfil] Erro ao carregar perfil:', error.message);
+    throw new Error('Não foi possível carregar seu perfil.');
+  }
 
   return (
     <ProfileClient
@@ -31,7 +38,7 @@ async function ProfileContent() {
 
 function ProfileSkeleton() {
   return (
-    <div className="min-h-screen bg-slate-950 p-4 sm:p-6">
+    <div className="h2-theme-light min-h-screen p-4 sm:p-6">
       <div className="mx-auto max-w-4xl animate-pulse space-y-6">
         <div className="h-10 w-44 rounded-xl bg-slate-900" />
         <div className="h-56 rounded-2xl bg-slate-900" />
